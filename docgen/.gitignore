@@ -1,0 +1,17 @@
+# secrets and local data
+.env
+*.db
+*.db-*
+backend/storage/
+backend/public_site/
+backend/playwright-sign-ins/
+# dependencies and generated files
+.venv/
+node_modules/
+dist/
+dist-docs/
+__pycache__/
+.pytest_cache/
+*.tsbuildinfo
+deploy/data/
+deploy/public/

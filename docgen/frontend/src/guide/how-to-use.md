@@ -1,0 +1,595 @@
+# How to use the documentation pipeline
+
+This app turns Jira issues, Confluence pages and code into documents: overview, SRS, HLD, LLD, SDD, API documentation, diagrams and a user manual. You decide what is used, read the drafts and approve them. You choose which version appears in the docs site, and can write it to Confluence.
+
+```mermaid
+flowchart LR
+  A("Choose features") --> B("Approve sources")
+  B --> C("Approve requirements")
+  C --> D("Write documents")
+  D --> E("Review and approve")
+  E --> F("Docs site")
+  C -.-> G("GAP analysis, optional")
+  D -.-> H("User Manual and Gap Analysis with Playwright, optional")
+```
+
+## Step by step, with pictures
+
+Follow the orange numbers in each picture, in the direction of the arrows. The strip above each picture shows where you are: green is done, orange is now. The pictures show a demo project with made-up data.
+
+### Step 1. Create the project
+
+![You are at step 1 of 10](img/flow-1.svg)
+
+Open **Projects** in the menu.
+
+![The Projects page with the button Add project marked](img/01a-projects.webp)
+
+1. Press **Add project**.
+
+![The form for a new project with three places marked](img/01b-new.webp)
+
+1. Type the name of the project.
+2. Choose the quarters you want to document.
+3. Press **Create project and check readiness**. The app then checks whether Jira, Confluence, GitHub and the model answer.
+
+**➜ Next: choose what to document.**
+
+### Step 2. Choose the features
+
+![You are at step 2 of 10](img/flow-2.svg)
+
+Open **Features and documents** in the menu.
+
+![Choosing features from Jira, with four places marked](img/02-features.webp)
+
+1. Press **Features from Jira**.
+2. Choose the quarter.
+3. Tick the features.
+4. Press **Create documents**. A new run opens at step 5 of the pipeline.
+
+**➜ Next: choose the documents for these features.**
+
+**To see what you have for a quarter:**
+
+![The quarter list, and the link to the features Jira has for a quarter that is still empty](img/02b-quarters.webp)
+
+1. Choose the quarter. The number is how many of its features are in your list.
+2. When it is 0, press this link to choose from the features Jira has for that quarter.
+
+> The **Quarter** list on this page has every quarter of the project. A quarter that is missing is added in **Settings, General**.
+
+### Step 3. Choose the documents
+
+![You are at step 3 of 10](img/flow-3.svg)
+
+![Step 5 of the pipeline, with the list of documents marked](img/03-documents.webp)
+
+1. Tick the documents you want. **Recommended** is already chosen.
+2. Press **Confirm documents**.
+
+**➜ Next: say where the information is.**
+
+### Step 4. Add the code and check the sources
+
+![You are at step 4 of 10](img/flow-4.svg)
+
+**First, add the code.**
+
+![Step 6 of the pipeline, adding repositories](img/04a-repositories.webp)
+
+1. Paste the link of a repository under its kind, such as frontend or backend.
+2. Press **Add repository**. With **Set branch** you can choose another branch.
+3. Press **Discover sources**. The app looks for documents in Jira and Confluence.
+
+**Then, check what was found.** This decides how good the documents will be.
+
+![The list of sources, with the column Use and the column Found because marked](img/04b-sources.webp)
+
+1. Untick everything that is about another feature.
+2. "Found because" helps you decide. Look closely at sources marked "Suggested": only their title fits.
+
+**For API documentation, add Swagger or Postman.** This is optional.
+
+![The part Swagger and Postman, with the link field, Add link and the upload marked](img/04d-swagger.webp)
+
+1. Paste the link of the Swagger page or of its JSON or YAML file, or a Postman collection link.
+2. Press **Add link**. It appears in the list above with its number of operations.
+3. If the link needs a sign-in or is inside your office network, press **Upload Swagger or Postman file** instead.
+
+For a link that every run should read, use **Settings, Sources and code, Swagger links**. See [Swagger and Postman](#swagger-and-postman).
+
+**Last, finish the step.**
+
+![The button Confirm sources at the end of the page](img/04c-confirm.webp)
+
+1. Press **Confirm sources** at the end of the page.
+
+**➜ Next: approve these sources.**
+
+### Step 5. Approve the sources
+
+![You are at step 5 of 10](img/flow-5.svg)
+
+![Gate A, with the summary, the comment and the button Approve marked](img/05-approve-sources.webp)
+
+1. Check the summary of each feature.
+2. Write a comment, if you like.
+3. Press **Approve**. The versions of the sources are now fixed, and the app reads them.
+
+**➜ Next: wait for steps 8 and 9, then check the requirements.**
+
+### Step 6. Approve the requirements
+
+![You are at step 6 of 10](img/flow-6.svg)
+
+![Gate B, with a contradiction and the buttons Accept and Reject marked](img/06a-requirements.webp)
+
+1. Decide each contradiction: which of the two is correct?
+2. **Accept** or **Reject** requirements. **Edit wording** changes the text. What you do not reject is accepted when you approve.
+
+![The decision at the end of Gate B](img/06b-approve.webp)
+
+1. Write a comment, if you like.
+2. Press **Approve**.
+
+Step 11 then reads the code. In step 12, a technical person approves what was found there, in the same way.
+
+**➜ Next: let the app write.**
+
+### Step 7. Write the documents
+
+![You are at step 7 of 10](img/flow-7.svg)
+
+![Step 13, with the choice of the model and the button Generate documents marked](img/07-write.webp)
+
+1. Keep the model, or choose another one.
+2. Press **Generate documents**. This can take hours with a local model. You can close the page, but do not restart the backend.
+
+Step 14 then draws the diagrams and checks the documents.
+
+**➜ Next: read what was written.**
+
+### Step 8. Read, correct and approve
+
+![You are at step 8 of 10](img/flow-8.svg)
+
+![Step 15, with Preview, Edit and Approve marked in the row of a document](img/08a-review.webp)
+
+1. **Preview** opens the document. Read it.
+2. **Edit** lets you correct it yourself, without a model.
+3. **Approve** it when it is right.
+
+**To correct a text,** press **Edit**:
+
+![The editor, with four places marked](img/08b-edit.webp)
+
+1. Choose the section.
+2. Press **Edit** next to a paragraph and change the text.
+3. Press **Apply**.
+4. Press **Save as draft**, or **Save and approve**.
+
+**➜ Next: show the documents to your readers.**
+
+### Step 9. Publish in the docs site
+
+![You are at step 9 of 10](img/flow-9.svg)
+
+Open **Features and documents** in the menu.
+
+![The list of all documents, with three places marked](img/09a-publish.webp)
+
+1. Tick the documents.
+2. Press **Show selected in the docs site**.
+3. Press **Open docs site**.
+
+This is what readers see:
+
+![The home page of the docs site](img/09b-docs.webp)
+
+**➜ Next, if you want: compare the requirements with the code.**
+
+### Step 10. GAP analysis
+
+![You are at step 10 of 10](img/flow-10.svg)
+
+Open **Pipeline** in the menu and choose **GAP analysis** at the end of the list of steps. Then open a feature.
+
+![The GAP analysis, with five places marked](img/10a-gap.webp)
+
+1. Choose **Without Playwright** or **With Playwright**. With it, the running portal is opened as well.
+2. Choose the repositories and their branches.
+3. Type words to look for, if the code uses other names than the feature.
+4. Choose how much the model should check.
+5. Press **Generate GAP analysis**.
+
+When it has finished, you see the results in groups:
+
+![The result of a GAP analysis](img/10b-gap-result.webp)
+
+Open a group to see each requirement and the code that was found. Check the results in the code before you rely on them.
+
+**➜ Next, if you want: add a user manual with pictures of the real screens.**
+
+### Extra. Add User Manual/Gap Analysis with Playwright
+
+This adds one new document. No step of the pipeline runs again, and the other documents stay as they are.
+
+**First, once for the project:** open **Settings**, **Portals**.
+
+![The settings of a portal, with three places marked](img/11a-portal.webp)
+
+1. Enter the name and the address of the portal.
+2. Choose how each role opens it. A new role opens it **as a visitor**: no account and no sign-in. For screens behind a sign-in, press **Sign in**. This saves the settings too. To go back, press **Open as visitor**.
+3. Without a sign-in, press **Save settings**.
+
+![Signing in to the portal inside the app, with three places marked](img/11f-sign-in.webp)
+
+1. Enter the user name and the password of a **test account** and press **Fill in**.
+2. In the picture, tick "I'm not a robot" if it is there, and press the log in button of the portal.
+3. When the app says that the page no longer asks for a sign-in, press **Save the sign-in**.
+
+**Then, for each feature:** open **Pipeline**, choose **User Manual and Gap Analysis with Playwright** at the end of the list of steps, and open the feature.
+
+![What Playwright does for a feature, with five places marked](img/11b-setup.webp)
+
+1. Tick **Use Playwright for this feature**.
+2. Choose what it is used for.
+3. Choose the portal and the role.
+4. Enter the start pages of the feature, one on each line. A visitor cannot open pages that ask for a log in. Leave the field empty, and the app starts at the home page of the portal.
+5. Press **Save**.
+
+![The tab User Manual/Gap Analysis with Playwright and its button, marked](img/11c-add.webp)
+
+1. Choose the tab **User Manual/Gap Analysis with Playwright**.
+2. Press **Add User Manual/Gap Analysis**. It takes about 5 seconds for each page.
+
+The document also shows your last GAP analysis **with Playwright**. To have it inside from the start, run the GAP analysis (step 10) with **With Playwright** first, and then add the document.
+
+![The finished manual and the pictures of the screens, with four places marked](img/11d-result.webp)
+
+1. Open the manual, read it, and approve it there.
+2. Press **Show in the docs site**.
+3. After a new GAP analysis with Playwright, press **Make a new version with the newest screens and GAP analysis**. Approve this version too, and show it in the docs site.
+4. Look at the screens that were read, and at the screen check below them.
+
+This is a part of the manual:
+
+![A screen in the manual, with what can be done on it](img/11e-manual.webp)
+
+**✔ Done.** The rest of this page explains each part in more detail.
+
+## Without a Jira issue
+
+Have no Jira issue for a topic, such as deployment or security? Use **Features and documents**, **Create without Jira**. You name the topic, choose the code and get drafts without the other steps.
+
+## The pages
+
+| Page | What it is for |
+|---|---|
+| Projects | All projects. Create, open, archive or delete one. |
+| Pipeline | The 19 steps of a run, for one or more features. Below them: **GAP analysis** and **User Manual and Gap Analysis with Playwright**. |
+| Features and documents | Every feature with every version of its documents. Write, regenerate, download or delete single documents. |
+| Docs site | The documents as a website, with search. |
+| Settings | Jira queries, repositories, portals, models, master prompt, people and roles, the docs site, and Confluence. |
+| Help | This guide, "What it can do", and for administrators "Deployment": how to run the app on a server. |
+| Usage and cost | For administrators: the tokens of every document, what used most of them and why, and what the same work would cost with other models. |
+
+## The 19 steps
+
+Most steps run by themselves. These need you:
+
+| Step | What you do |
+|---|---|
+| 1 Start | Name the project and choose quarters, sources and models. |
+| 2 Bulk import | Pick features from Jira, or paste names, keys or links. |
+| 3 Parse and resolve | Choose the right Jira issue where several fit. One feature can have several issues. |
+| 4 Action per feature | Create, update or skip. |
+| 5 Document selection | Choose the documents. You can add a document type of your own. |
+| 6 Source discovery | Check sources, repositories and branches. The repositories are listed by part, such as frontend and backend; untick what the feature does not need. Add Swagger or Postman. |
+| 7 Gate A | Approve the sources. Their versions are then fixed. |
+| 10 Gate B | Approve the requirements and decide conflicts. |
+| 12 Gate C | Approve what was found in the code. Can be switched off in Settings, Documents. |
+| 15 Gate D | Approve the documents, edit them, or request changes. |
+| 17 Gate E | Publish with a pull request. Only with a docs repository. |
+
+Steps 8, 9, 11, 13, 14, 16 and 18 work by themselves. Step 14 also draws the diagrams. Step 19 checks whether sources have changed since the documents were written.
+
+### Change something later
+
+Every finished step can be changed, also the approvals. Nothing is deleted.
+
+| You want to | Do this |
+|---|---|
+| Add or take out documents | Open step 5 and tick or untick them. Sources and approvals stay. Press **Write them now** for new ones. |
+| Write a document again | Press **Regenerate** next to it in step 13 or 15. The app asks first. |
+| Change sources, requirements or features | Open the step and press **Change this step**. The steps after it then have to run again. |
+| Go back because you opened a step by mistake | Press **Put it back**. This works as long as you have changed nothing. |
+
+**When a step shows a problem,** you can often go on: "Continue anyway" in steps 3 to 6, "Approve with the known errors" in step 15, and "Finish without publishing" in steps 16 and 17. The app records what you accepted.
+
+### Choosing the right branch
+
+The main branch is not always the newest. In step 6 each branch shows the date of its latest commit. Choose one from the list, or choose **Type or pick another branch…** to use any other.
+
+### Checking the sources in step 6
+
+This step decides how good the documents will be. Jira issues often link to documents of other features. Untick those, or the text will describe both features.
+
+You can still do this after the documents are written: press **Change this step**, untick them, and approve the sources and the requirements again. The documents that exist stay readable, but keep the old content until you write them again in step 13.
+
+### Swagger and Postman
+
+Both describe an API, and both can be used together. They can be added for one feature or for every feature of the run.
+
+| What you have | What the API documentation contains |
+|---|---|
+| Code and Swagger | The endpoints found in the code, with the descriptions, parameters, fields and responses from Swagger. It lists what is only in the code and what is only in Swagger. |
+| Code and Postman | The same, with names, descriptions and example requests from Postman. |
+| Swagger, but no endpoint found in code | The operations from Swagger. The document says that they were not checked against code. |
+| Code only | The endpoints found in the code. |
+
+- Swagger 2.0 and OpenAPI 3 are read, as JSON or YAML, up to 8 MB.
+- A Swagger file of the whole platform has many operations. For one feature, only those that mention its name are listed.
+- Keys, tokens and passwords in examples are removed before the file is stored.
+- A document that exists already does not change. Add Swagger in a new run, or open step 6 with **Change this step** and run the steps after it again.
+
+## Write, replace or delete one document
+
+**Regenerate** is in the list of all documents under **Features and documents**, and in steps 13 and 15. Tick several to regenerate them together. Each document gets the next version, as a draft. The earlier versions stay, and an approved one stays readable until you approve the new one in step 15.
+
+**The app asks before it writes.** The window says what happens, and nothing starts before you agree:
+
+| The window says | What happens |
+|---|---|
+| **Nothing has changed, so no model is called.** | The saved text is used again. This takes seconds. |
+| **A model will be called.** Below it you see what has changed. | The model writes the document again. Sections whose request is still the same come from the cache. |
+
+A change is another model, another prompt, other approved sources or requirements, a new code analysis, another choice of repositories, a new version of a document it builds on, a reviewer's comment, or your text under "What should change". Your own edits of the text are no change of a setting: regenerating brings back the text of the app, and the window says so.
+
+**Choose the code (optional).** Under "Code to use" the repositories of the feature are listed by part, such as Frontend and Backend.
+
+1. Untick a whole part or single repositories. If you change nothing, all are used, or those you chose last time.
+2. Press the button to write. The document says at its end which repositories were used. The next time, the same choice is ticked.
+
+- You see only repositories that step 11 has read. Others are named below the list. Add them in step 6 and run the steps after it again.
+- Documents that are not written from code, such as the SRS, have no such choice.
+- Without a backend repository, the API documentation has no endpoints from code.
+- Documents that it builds on keep their own choice, so their text can still mention other parts. Tick them too to write all from the same code.
+- Platform topics, such as System Architecture, have their own choice of repositories when you create them.
+
+**Delete** also asks first. A deleted version cannot be brought back.
+
+**Do not restart the backend while something is being written or checked.** That stops it. What is finished is kept, and you start the rest again.
+
+If the model cannot write a section from the sources, the section says that the information is missing, and the document is finished without it. Most sections are tried again before that. The "Evolution timeline" is tried once only, because it takes longest. Add the text yourself with **Edit**, or regenerate the document with another model.
+
+While a document is being written, its row shows the section, the time and a progress bar. You can leave the page. When it ends, the list says whether the new version is there or why it was not written.
+
+To write a document that does not exist yet, open the feature under **Features and documents**.
+
+- **Write one:** tick it under "Write single documents" and press **Write**. The others are not touched. An existing document gets a new version.
+- **Delete one:** press **Delete** next to it in the table below. It then shows "not created", and you can write only this one again.
+- **Choose another model once:** use "Written by" next to the Write button.
+
+This works when steps 5 to 12 were finished once for the feature.
+
+## Choose the model: Rovo or your own
+
+Open **Settings**, **Models**. Rovo is the default for every task. The list has one row for every task and every type of document. A choice further down wins over the ones above it. The last column shows which model does it now.
+
+- **Rovo** can also open the Jira issues by their keys. Jira texts and parts of the code are sent to Atlassian. Your own model takes over when Rovo does not answer. Press **Check connection** to test it.
+- **A local model** runs on your own computer. Nothing is sent to Rovo. To use local models only, untick **Allow Rovo and other online models**. Without a graphics card, expect about one to three minutes for each section of a document with Qwen3 4B, so an hour or more for an overview. A larger model takes several times as long.
+
+Rovo is used only when **Allow Rovo and other online models** is ticked. Each request uses Rovo credits of your Atlassian site. Steps that work with rules need no model; they are listed below the table.
+
+You can choose Rovo before it is set up. The dialog then shows what is missing. Press **Check again** when you have done it.
+
+**Rovo without any setup:** press **Rovo Chat** next to a document on the feature page. Copy the request, paste it into Rovo Chat in Jira, and paste the answer back. It is saved as a draft.
+
+## Change what the documents say
+
+| You want to change | Where |
+|---|---|
+| Tone and focus of all documents of one feature | Settings, Master prompt, and choose the feature. Or **Master prompt of this feature** on its page |
+| What one section of a document says, for one feature | The same page, "Prompt of each document". Or **Prompt** next to the document on the feature page |
+| Either of them for every feature | Settings, Master prompt, and choose "Every feature" |
+| Some text in a finished document | **Edit** next to the document, see "Correct a document yourself" |
+
+There is one master prompt for all features. The app fills in the name of the feature, its Jira issues and the platform, so you see the finished text when you choose a feature. The text for every feature has placeholders in these places: `<FeatureName>`, `<JiraIssues>`, `<JiraKeys>`, `<Platform>`, `<DocumentName>` and `<Audience>`.
+
+A text that you save for one feature is used for this feature only. It then no longer follows the master prompt of the project, nor new Jira issues of the feature. **Use the project's master prompt again** undoes that. Every save of the text for every feature is a version that you can load again. A changed prompt is used the next time a document is written.
+
+## Correct a document yourself
+
+**Edit** is next to the latest version of every document: under **Features and documents**, in the preview, and in steps 13 and 15. It works before and after approval and uses no AI model.
+
+1. Choose a section on the left.
+2. Change, add or remove a paragraph, a list or a table row. **Apply** puts a change into the text, and **Undo** takes back the last one. You can also rename, add or remove a whole section.
+3. Choose **Save as draft**, or **Save and approve** if you are allowed to approve documents.
+
+Each save makes a new version, and the earlier ones stay. Readers keep the version they see now until you choose **Show in docs site** for the new one.
+
+Good to know:
+
+- Numbers such as `[^3]` link a statement to its source. A source that no statement uses any more leaves the list at the end.
+- If a check finds a problem, the document is saved as a draft and the app says what to look at.
+- Step 13 does not overwrite a document that a person edited. **Regenerate** for that document writes it again, as a new version without your changes.
+- A diagram can be removed here, but not redrawn. The GAP analysis is changed on its own page.
+- You cannot save while a step of this run is working.
+
+## Review and approve
+
+Read each draft in step 15 before you approve it. Correct small things yourself with **Edit**; you do not need to write the document again for them. Look for three things:
+
+1. **Is it about this feature?** If not, remove the wrong source in step 6.
+2. **Does the source support the sentence?** The small numbers lead to the sources. The app checks that a source exists, not that it fully proves the sentence.
+3. **What is missing?** "Not stated in the approved sources" marks what nobody has written down yet.
+
+Use **Request changes** with a comment to have a document written again with your comment.
+
+## GAP analysis: is it in the code?
+
+The GAP analysis compares the approved requirements with the code. It is optional and available after step 10. You find it below the list of steps.
+
+1. Open the feature there and choose **Without Playwright** or **With Playwright**. The app asks each time.
+2. Choose the repository and branch. You can choose several repositories, for example frontend and backend.
+3. Type **Words to look for in the code**, separated by commas, if the code uses other words than the name of the feature.
+4. Choose how many requirements the model checks.
+5. Press **Generate GAP analysis**.
+
+The page shows how much is done and how long it will still take. You can leave it. If you press **Stop**, or the app restarts, the results so far are kept and you can continue.
+
+The result becomes the "Implementation" column of the SDD, as a new draft. The approved SDD stays in the docs site until you approve the new one and choose it. If you think a result is wrong, use **Change result** and say why.
+
+Use it as a list to check, not as proof. A model, above all a small local one, can miss code that is there. Look at the code before you act on "Not found in code".
+
+| | Without Playwright | With Playwright |
+|---|---|---|
+| Compared with | The code | The code, and the screens of the running portal |
+| Extra column | None | **On screen**: the screen that shows the words of the requirement |
+| The report says | That the portal was not opened, so nothing is said about its screens | Which screens were opened and when |
+
+The result from the code is the same both ways. "On screen" compares words. It shows you where to look, and does not prove that a function works or is missing. Requirements about speed or security are not looked up. If the portal cannot be opened, the analysis goes on without it and says so.
+
+## User Manual and Gap Analysis with Playwright
+
+Playwright opens the running portal in a browser on the server and reads what is on the screens. It is optional: the SRS, HLD, LLD, SDD, API documentation and every other document are written without it.
+
+The new manual contains the text of your User Manual, when there is one, and for each screen a picture, its fields, buttons and links. At the end it lists each requirement with its result in the code and on the portal, from your last GAP analysis with Playwright. On the docs site it is the tab **User Manual/Gap Analysis with Playwright**. The User Manual of the pipeline is not changed.
+
+Everybody who can read this document in the docs site of the project also sees the GAP results in it. On the public site they are left out.
+
+### What you can set
+
+| Level | What you choose |
+|---|---|
+| Feature | Whether Playwright is used for it at all. It is off at first |
+| Purpose | User Manual, GAP analysis, screen check, pictures, and API calls of the screens |
+| Portal and role | Which portals are opened, and as whom |
+
+The choice is kept with the feature and counts for later runs too.
+
+### What the browser does
+
+- It opens the start pages and follows links about the feature on the same portal, up to the number of pages you set.
+- It never presses a button or fills in a field by itself. It does so only if you write it down under **Steps to walk through**. These steps become "Step by step, with pictures" in the manual.
+- Steps are done exactly as written. Use a test portal when they change something.
+- E-mail addresses and long numbers are taken out of the text. **A picture shows everything on the screen**, so use a test account without real personal data.
+
+### As a visitor, without a sign-in
+
+This is how every new role starts. Press **Open as visitor** beside a role that was set to a sign-in before.
+
+A visitor sees only what the portal shows to everybody. On the iGOT portal that is the home page; pages such as the table of contents of a course ask for a log in. So leave the start pages empty, which means the home page, or enter only pages that open without a log in. The result says which pages asked for one.
+
+### Screens behind a sign-in
+
+Press **Sign in** beside the role, in **Settings**, **Portals** or on the page **User Manual and Gap Analysis with Playwright**. Only an administrator or a documentation lead of the project can do this.
+
+- The picture is the portal's own page. Click in it and type, for example a one-time code.
+- Enter the user name and password of a test account, press **Fill in**, and press the log in button in the picture. If the robot check does not accept you, press **Use a window on this computer**. A Chrome window opens on the computer where the app runs. Sign in there, leave it open, and press **Save the sign-in** in the app.
+- Your password goes to the portal only. The app keeps the session that the portal gives.
+- A session ends after some time. The app then says that the portal asks for a sign-in. Press **Sign in again**.
+- **Sign out, open as visitor** deletes the saved session.
+
+### When the portal changes
+
+Press **Open the portal and make a new version**. Earlier versions are kept.
+
+## The docs site
+
+The docs site shows the versions that you choose. Writing a document again, or approving it, changes nothing there. At the top, choose whether you see the site as the team does or as readers do.
+
+### Choose which version is shown
+
+A new document appears in the docs site when you choose its version. Only a documentation lead or an administrator can do this.
+
+| For | Where |
+|---|---|
+| One version | **Features and documents**: press **Show in docs site** next to the version. Filter "All versions" to see older ones. Or tick several and press **Show selected in the docs site** |
+| All documents of a feature | Its page, **Versions in the docs site**: choose the version of each document, or "Not in the docs site" |
+| The whole project | **Settings**, **Docs site**: the same list for every feature, and one link to show the newest approved version of everything now |
+
+Readers and the public never see a draft. If you choose a draft, they keep the version they have until it is approved.
+
+You can also let a project or a feature follow the newest version by itself. Choose this in the same place, under "Every feature" or "This feature".
+
+### Arrange the menu
+
+Press **Arrange the menu** at the bottom of the docs site menu.
+
+- **Change the order:** drag a feature to its place, or use the arrows.
+- **Make a submenu:** choose the parent under "Shown under". You can also do this on the feature page.
+- **Make a heading:** use a feature without documents as the parent. Add one with **Features and documents**, **Add features**.
+
+The menu can have three levels. The order is the same for everyone who uses the project.
+
+### The public site
+
+People without an account read the public site. It is separate from the app and shows only approved documents of the types you release. Open **Settings**, **Docs site**, set the public address of the project, choose the types and press the button. The address shows only this project; every project has its own. After you choose other versions, press **Update the public site**. Sources, Jira facts, open questions and internal links are left out.
+
+### Write to Confluence
+
+1. **Allow it once:** open **Settings**, **Confluence**, tick "Allow writing documents to Confluence", and choose the space. You can also name a parent page. Saving writes nothing.
+2. **Choose documents:** in the list below, or under **Confluence** on the feature page. Choose the version of each document and tick it.
+3. **Write:** press **Write to Confluence** and confirm.
+
+Every feature gets a page "Feature – Documentation", with one page for each document below it. Another version replaces the text of that page, and Confluence keeps the history. Nothing is written by itself, also not when a document is written again.
+
+If somebody changed the page in Confluence, the app asks before it replaces the change. It never touches pages that it did not write. The Confluence account of the app needs permission to add pages and attachments in the space.
+
+### Publish to GitHub
+
+Set the documentation repository in **Settings**, **Documents**. Step 16 then prepares the files, and step 17 opens a pull request. Nothing changes on the public site until someone merges it. Without a repository you can still read and download everything.
+
+## People and roles
+
+Open **Settings**, **People and roles**. Each person has one or more roles in a project.
+
+| Role | May |
+|---|---|
+| Reader | Read approved documents in the docs site |
+| Technical reviewer | Work in the pipeline, approve the architecture and documents |
+| Product reviewer | Work in the pipeline, approve requirements and documents |
+| Documentation lead | Approve everything, change settings, choose the versions of the docs site, update the public site, write to Confluence, publish |
+| Administrator | Everything, including people and deleting the project |
+
+When login is switched on, everybody uses an account. An administrator creates it on the same page. **Log out** is at the top right. The public docs site and this guide need no account. Without login, **Acting as** at the top only says under which name an approval is recorded.
+
+## Usage and cost
+
+Only administrators of the installation see this page. It counts every request to a model.
+
+- **Tokens** are pieces of words. Models are priced by what is sent to them and by what they write. Choose a project, a feature, a document type or a time at the top; everything below follows.
+- **What uses the most tokens, and why** compares document versions, document types, features, sections or steps, the largest first. Blue is text that the request before had sent too, orange is new text, green is what the model wrote.
+- **What the same work would cost with other models** applies the list prices of GPT, Gemini and Claude to your measured tokens. It is an estimate, and the notes under the table say what can change it.
+- **Every document and version** has the exact numbers. Open a document to see its sections.
+
+An answer from the cache uses no tokens and is counted apart. Rovo does not say how much it used, so its numbers are estimated from the length of the text and marked.
+
+**Langfuse** is optional. It shows the same requests on a timeline and lets you build your own charts. It gets names, numbers and times, never the text of prompts or documents. The page says how to connect it.
+
+## When something does not work
+
+| What you see | What to do |
+|---|---|
+| A step is locked | An earlier step is not finished. Its page names the step. |
+| "Mock data" or example branches | A token is missing in `backend/.env`. |
+| "`backend/.env` was changed" | Restart the backend. |
+| 0 files in step 11 | No repository is linked, or the branch has no code with the feature's name. Check step 6. |
+| Rovo: "the command line tool is not installed" | Install it on the computer that runs the backend. See the README, "Writing with Rovo". |
+| Rovo: "could not sign in" | Check `ROVO_EMAIL` and `ROVO_API_TOKEN`. They must belong to the same Atlassian account. |
+| A model is "not installed" | Run `ollama pull` with the name shown in Settings, Models. |
+| "was not started: Step 13 of this run is working" | One feature writes one batch at a time. Regenerate the others when it has finished. |
+| You may not approve | Your role does not allow it. The message names the role that is needed. |
+| Writing takes hours | Choose an online model or Rovo: they write several sections at once, so a document takes minutes. With a local model, choose the smallest one, write fewer documents at a time, and see README, "Writing faster". |
+| "With Playwright" cannot be chosen | The line below it says why: no portal yet, or Playwright is off for this feature. Press **Set up Playwright**. |
+| "The portal asks … to sign in" | Press **Sign in** beside the role, or choose start pages that visitors can see. |
+| No or too few screens | Enter the start pages of the feature, and raise the number of pages. |
+| "inside a private network" when opening a portal | Ask the administrator to add the host to `PLAYWRIGHT_PRIVATE_HOSTS` in `backend/.env`. |
+| "inside a private network" when adding Swagger | Upload the file, or ask the administrator to add the host to `SWAGGER_PRIVATE_HOSTS` in `backend/.env`. |
+
+## For the person who runs the app
+
+How to run the app and the public site on a server is under **Help**, **Deployment**, which administrators can open. Installation on your own computer is in the README. Tokens belong only in `backend/.env`. Never put them in `.env.example` or in a prompt.
