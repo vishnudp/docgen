@@ -255,7 +255,7 @@ def gap_section(items: list[dict], ui: dict | None) -> dict:
         for g in items:
             r = seen.get(g["requirement"].removeprefix("REQ:"))
             r = r if r and r["text"] == g["text"] else None
-            rows.append([g["requirement"].removeprefix("REQ:"), g["text"], docbuild.GAP_TEXT[docbuild.effective_class(g)],
+            rows.append([g["requirement"].removeprefix("REQ:"), g["text"], docbuild.GAP_TEXT[docbuild.effective_class(g)] + (f". {docbuild.dismissed_text(g)}" if g.get("dismissed") else ""),
                          "Not looked up" if r is None else f"{SEEN}: {r['screen']} ({r['path']}, {r['role']})" if r["seen"] else UNSEEN])
         blocks = [*docbuild.j_sections(items, [])["summary"], docbuild.para(gap_note(ui)), docbuild.para("Use the results as a list to check, not as proof."),
                   {"type": "table", "headers": ["Requirement", "Statement", "In the code", "On the portal"], "rows": rows}]

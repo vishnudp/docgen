@@ -91,7 +91,7 @@ class StageContext:
         what, u = _ABOUT.get(), rec.used
         with self.container.session_factory() as db:
             f = db.get(Feature, what["feature_id"]) if what else None
-            db.add(LLMCall(run_id=self.run_id, stage_no=self.stage_no, prompt_id=rec.prompt_id,
+            db.add(LLMCall(tenant_id=self.container.tenant_id, run_id=self.run_id, stage_no=self.stage_no, prompt_id=rec.prompt_id,
                            prompt_version=rec.prompt_version, model_alias=rec.model_alias, provider=rec.provider,
                            cache_hit=rec.cache_hit, latency_ms=rec.latency_ms, guard_ok=rec.guard_ok,
                            guard_report=rec.guard_report, model_id=rec.model_id, input_tokens=u.input, output_tokens=u.output,

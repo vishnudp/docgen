@@ -9,15 +9,17 @@ services:
       dockerfile: deploy/Dockerfile
       args:
         WITH_ROVO: ${WITH_ROVO:-false}
+        WITH_POSTGRES: ${WITH_POSTGRES:-false}
     restart: unless-stopped
     user: "${DOCGEN_UID:-1000}:${DOCGEN_GID:-1000}"     # the owner of deploy/data and deploy/public: id -u, id -g
     env_file: ../backend/.env
     environment:
       AUTH_MODE: password
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
-      DATABASE_URL: sqlite:////data/docgen.db
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/docgen.db}
       CACHE_PATH: /data/cache.db
       STORAGE_DIR: /data/storage
+      SECRETS_KEY_FILE: /data/secrets.key       # opens the tokens of organisations: back it up apart from the database
       PUBLIC_SITE_DIR: /public
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-}      # the address of the docs site below, e.g. https://docs.example.com
       FRONTEND_DIR: /app/frontend/dist

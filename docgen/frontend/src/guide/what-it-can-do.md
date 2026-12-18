@@ -1,6 +1,6 @@
 # What this tool can do
 
-It takes a software feature from a Jira issue to approved, published documentation, and then checks whether the code really does what was asked. It uses what your team already has: Jira issues, Confluence pages, files and the code. The statements name their sources, and people approve every important step.
+It takes a software feature from a Jira issue, or from files that you upload, to approved, published documentation, and then checks whether the code really does what was asked. It uses what your team already has: Jira issues, Confluence pages, files and the code. The statements name their sources, and people approve every important step.
 
 ```mermaid
 flowchart LR
@@ -31,12 +31,15 @@ flowchart LR
 - Find duplicates, and ask you when several Jira issues fit a name
 - See what documentation exists already, and choose for each feature: create, update or skip
 - Choose the documents for each feature, with a recommendation
+- Choose for each feature, or for all at once: read Jira and Confluence, or use only files that you upload
 - Start without a Jira issue for a topic such as deployment, security or architecture
 
 ### 3. Collect and approve the sources
 
 - Follow the links in Jira to Confluence pages, stories, linked issues and attachments
+- Read nothing from Jira and Confluence for a feature that uses uploaded files only. The next run starts with the same files
 - Add your own links, or upload PDF, Word, text, Markdown, HTML and image files
+- Read scanned PDFs and photos of pages, in English and Hindi, on your own server, and show the page beside the text so that you can check it
 - Read your Swagger (OpenAPI) page or file, and Postman collections, for the API documentation
 - Add several code repositories, such as frontend, backend and mobile, each on the branch you choose
 - Show what is missing for the documents you want
@@ -89,8 +92,8 @@ Besides this, the tool can:
 
 ### 8. Publish
 
-- **Docs site:** a website with search and a menu that you arrange. You choose which version is shown
-- **Public site:** a separate site that contains only the approved documents you release
+- **Docs site:** a website with search and a menu that you arrange. You choose which version is shown. It opens in a window of its own, beside your work
+- **Public site:** a separate site that contains only the approved documents you release, with the logo of your organisation. Each project has its own address. With several organisations the address names the organisation and the project, and old links go on working
 - **Confluence and GitHub:** write chosen versions as Confluence pages, or open a pull request in GitHub
 - **Download** as HTML, Markdown or a zip file
 
@@ -101,6 +104,9 @@ Besides this, the tool can:
 - Check only the most important requirements, or all. Stop and continue at any time
 - Choose each time: without Playwright, or with it. With it, each requirement is also looked up on the screens of the running portal
 - Change a result by hand, with a reason
+- Prepare a ticket for a gap, with title, acceptance criteria, and code and screen evidence. A person checks and sends it, to Jira or to another ticketing tool. The app never creates one by itself
+- Find similar Jira tickets that are open, and link one instead
+- Dismiss a result as a false positive or as not needed, with a reason. It is shown again in the next run
 - Put the results into the SDD as a new draft, and download them as a report
 
 ### 10. See the running portal (optional)
@@ -118,10 +124,16 @@ Besides this, the tool can:
 
 ## For the whole installation
 
-- **People:** accounts with a password, and five roles from reader to administrator. Readers see approved documents only
+- **Organisations:** several organisations can share one installation. Each has its own projects, people, documents and connections, and sees nothing of the others. An administrator of the platform adds, edits and deletes them, sets limits for projects, people, tokens and steps at the same time, chooses their models, and can pause them
+- **One order everywhere:** platform, organisation, project. The top of the screen names each level and shows where you are, and the menu follows
+- **Logo:** each organisation has its own, in the app, on its docs sites and on its public site
+- **Menu of each project:** an administrator of the organisation switches off what a project does not need, such as the pipeline or the GAP analysis
+- **More models:** the administrator of the platform adds models in the app: one that runs on the server, also by downloading it, one on another server of your own, or an online service. An organisation can add an online service with its own key. Each project still decides whether text may leave the server
+- **Connections:** each organisation connects its own Jira, Confluence, GitHub, Postman and ticketing tool in the app. Tokens are kept encrypted
+- **People:** accounts with a password, and five standard roles from reader to administrator. You decide what each role may do, and add your own, for the whole organisation or for one project. Readers see approved documents only
 - **Models:** local models on your own computer, so that the texts do not go to an online model. Online models are possible if you allow them, and you can choose another model for each task
 - **Usage and cost:** how many tokens each feature, document and section used, why, and what it would cost with GPT, Gemini or Claude
-- **Help:** a guide for users, and a deployment guide for administrators
+- **Help:** a guide for users, and a deployment guide for administrators of the platform
 
 ## What people still decide
 
@@ -133,11 +145,12 @@ The app prepares, people decide. This is on purpose.
 | Approves requirements and settles contradictions | Only the team knows which one is valid |
 | Reads every document before approval | A model can misunderstand a source, also when the source is named |
 | Checks the results of the GAP analysis | A model can miss code that is there |
+| Sends each ticket, links one, or dismisses the result | A wrong ticket costs the time of a whole team |
 | Chooses what readers see | Nothing appears in public by itself |
 
 ## What it does not do
 
-- It does not write or change code, and does not change Jira issues.
+- It does not write or change code, and does not change existing Jira issues. It creates a Jira ticket only when a person sends it.
 - It does not invent what nobody has written down. Thin sources give thin documents.
 - It does not prove that a screen works. With Playwright it shows what is on the screens, and presses only what you wrote down.
 - It does not replace the review by someone who knows the feature.
@@ -163,4 +176,13 @@ With a graphics card or an online model it should be much faster. We have not me
 | GAP analysis | Rovo and other online models |
 | Versions, approval, docs site, accounts | Swagger links and files, and Postman collections, as a source |
 | Local models with Ollama | Document types of your own |
+| | Creating tickets in Jira or another tool |
+| | Several organisations, each with its own connections |
+| | Roles that you change or add yourself |
+| | Adding models in the app: downloading one, a server of your own, an online service |
+| | Features that use uploaded files only |
 | | Playwright: tried on the iGOT development portal as a visitor. Screens behind its sign-in are not tried yet |
+
+## Pilot first, then the whole organisation
+
+The tool is ready for a pilot. Sign-in with the account of your organisation, several servers at the same time and monitoring are not built yet. They follow when the pilot is approved.

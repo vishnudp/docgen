@@ -10,6 +10,7 @@ This folder describes the application itself. It does not describe the features 
 | [context-diagrams.md](context-diagrams.md) | The system and its neighbours, trust boundaries, and what data leaves the server | What it is connected to |
 | [hld.md](hld.md) | Parts, main flows, data, deployment, security, and the main design decisions | How it is built, in general |
 | [lld.md](lld.md) | Modules, states, sequences, tables, API, checks, files, settings | How to change it |
+| [enterprise-readiness.md](enterprise-readiness.md) | The pilot with a checklist for its approval, the work after it, and the state of real Jira, Confluence and GitHub, scans and company sign-in | What is missing for enterprise use |
 
 ## The whole application in one picture
 

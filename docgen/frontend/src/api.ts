@@ -1,5 +1,6 @@
-import type { LangfuseState, Usage, ConfluenceState, SiteRule, SiteVersions, Account, Me, PublicSite, RoleInfo, FeaturePrompts, AgainPreview, WritePlan, JiraCheck, JiraFeature, MasterPrompt, OwnSettings, ProjectSettings, Site, SiteHit, LibraryDoc, MasterFeature, QuickRequest, QuickResult, QuickRun, RunSummary, SourceRow,
-  AnalysisRow, ChangeEvent, DocFull, DocMeta, GapLive, GapOverview, GapResult, SignInAct, SignInState, SignInView, UiConfig, UiFeature, UiLive, UiOverview, UiPages, PublicationInfo,
+import type { MenuKey } from "./projectMenu";
+import type { ProjectMenusState, AddedModel, NewModel, PlatformModels, Connection, ConnectionKind, Limits, Organisation, OrganisationEvent, Platform, PlatformOrganisation, OcrState, LangfuseState, Usage, ConfluenceState, SiteRule, SiteVersions, Account, Me, PublicSite, RolesState, RoleName, AccountList, FeaturePrompts, AgainPreview, WritePlan, JiraCheck, JiraFeature, MasterPrompt, OwnSettings, ProjectSettings, Site, SiteHit, LibraryDoc, MasterFeature, QuickRequest, QuickResult, QuickRun, RunSummary, SourceRow,
+  AnalysisRow, ChangeEvent, DocFull, DocMeta, GapLive, GapOverview, GapResult, SimilarTicket, TicketDraft, TicketProject, TicketSettings, SignInAct, SignInState, SignInView, UiConfig, UiFeature, UiLive, UiOverview, UiPages, PublicationInfo,
   Approval, DocType, ExtractedDoc, Feature, FeatureRequirements, FeatureSources, Member, Postman, Repo, Snippet,
   BrowseItem, BrowseResult, FeaturesByRelease, IssueSearch, ImportBatch, ImportBatchSummary, ImportPreview, IntegrationInfo, ModelsResponse, Run,
   StageDef, StageEvent, Workspace,
@@ -52,6 +53,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const send = (method: string, body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 
+const gapItem = (runId: string, fid: string, id: string) => `/api/runs/${runId}/gap/${fid}/${encodeURIComponent(id)}`;
+
 export const api = {
   me: () => request<Me>("/api/auth/me"),
   signIn: (user: string, password: string) => request<unknown>("/api/auth/login", send("POST", { user, password })),
@@ -59,11 +62,49 @@ export const api = {
   changePassword: (old: string, next: string) => request<unknown>("/api/auth/password", send("POST", { old, new: next })),
   usage: (q: Record<string, string>) => request<Usage>(`/api/admin/metrics?${new URLSearchParams(Object.entries(q).filter(([, v]) => v))}`),
   langfuse: (days: string) => request<LangfuseState>(`/api/admin/metrics/langfuse${days ? `?days=${days}` : ""}`),
-  roles: () => request<{ roles: RoleInfo }>("/api/roles").then((r) => r.roles),
-  accounts: () => request<{ accounts: Account[] }>("/api/accounts"),
+  /** What each role may do: of the organisation, or of one project. */
+  roles: (wsId: string | null) => {
+    const at = wsId ? `/api/projects/${wsId}/roles` : "/api/organisation/roles";
+    return {
+      load: () => request<RolesState>(at),
+      add: (title: string, can: string[]) => request<RolesState>(at, send("POST", { title, can })),
+      save: (key: string, can: string[], title?: string) => request<RolesState>(`${at}/${key}`, send("PUT", { can, title: title ?? null })),
+      drop: (key: string) => request<RolesState>(`${at}/${key}`, send("DELETE")),
+    };
+  },
+  platformModels: () => request<PlatformModels>("/api/platform/models"),
+  addPlatformModel: (m: NewModel, tenantId: string | null) => request<AddedModel>("/api/platform/models", send("POST", { ...m, tenant_id: tenantId })),
+  removePlatformModel: (id: string) => request<unknown>(`/api/platform/models/${id}`, send("DELETE")),
+  downloadModel: (name: string) => request<unknown>("/api/platform/models/downloads", send("POST", { name })),
+  stopDownload: (name: string) => request<unknown>("/api/platform/models/downloads/stop", send("POST", { name })),
+  ownModels: () => request<{ added: AddedModel[] }>("/api/organisation/models"),
+  addOwnModel: (m: NewModel) => request<AddedModel>("/api/organisation/models", send("POST", m)),
+  removeOwnModel: (id: string) => request<unknown>(`/api/organisation/models/${id}`, send("DELETE")),
+  accounts: () => request<AccountList>("/api/accounts"),
+  setRoles: (user: string, everywhere: string[], projects: Record<string, string[]>) => request<Account>(`/api/accounts/${encodeURIComponent(user)}/roles`, send("PUT", { everywhere, projects })),
   addAccount: (a: { user: string; display_name: string; password: string; is_admin: boolean }) => request<Account>("/api/accounts", send("POST", a)),
   changeAccount: (user: string, p: { password?: string; active?: boolean; is_admin?: boolean }) =>
     request<Account>(`/api/accounts/${encodeURIComponent(user)}`, send("PATCH", p)),
+  removeAccount: (user: string) => request<unknown>(`/api/accounts/${encodeURIComponent(user)}`, send("DELETE")),
+  lookAt: (id: string) => request<unknown>("/api/auth/organisation", send("POST", { id })),
+  organisation: () => request<Organisation>("/api/organisation"),
+  changeOwnOrganisation: (p: { name: string; address?: string }) => request<unknown>("/api/organisation", send("PATCH", p)),
+  /** `platformId`: another organisation, changed by an administrator of the platform. */
+  saveLogo: (file: File, platformId?: string) => request<{ logo: string }>(platformId ? `/api/platform/organisations/${platformId}/logo` : "/api/organisation/logo", { method: "PUT", body: file, headers: { "Content-Type": "application/octet-stream" } }),
+  removeLogo: (platformId?: string) => request<unknown>(platformId ? `/api/platform/organisations/${platformId}/logo` : "/api/organisation/logo", send("DELETE")),
+  projectMenus: () => request<ProjectMenusState>("/api/organisation/menu"),
+  /** ids null: every project. */
+  switchMenu: (ids: string[] | null, item: MenuKey, on: boolean) => request<ProjectMenusState>("/api/organisation/menu", send("PUT", { project_ids: ids, item, on })),
+  saveConnection: (kind: ConnectionKind, v: Record<string, string | null>) => request<{ connections: Connection[] }>(`/api/organisation/connections/${kind}`, send("PUT", v)),
+  dropConnection: (kind: ConnectionKind) => request<{ connections: Connection[] }>(`/api/organisation/connections/${kind}`, send("DELETE")),
+  checkConnection: (kind: ConnectionKind) => request<{ ok: boolean; mode: string; detail: string }>(`/api/organisation/connections/${kind}/check`, send("POST")),
+  organisationActivity: () => request<{ events: OrganisationEvent[] }>("/api/organisation/activity"),
+  platform: () => request<Platform>("/api/platform"),
+  addOrganisation: (o: { name: string; address?: string; admin: { user: string; display_name?: string; password?: string } | null; limits: Limits; models: string[] }) => request<PlatformOrganisation>("/api/platform/organisations", send("POST", o)),
+  changeOrganisation: (id: string, p: { name?: string; address?: string; status?: "active" | "paused"; limits?: Limits; models?: string[] }) => request<PlatformOrganisation>(`/api/platform/organisations/${id}`, send("PATCH", p)),
+  deleteOrganisation: (id: string) => request<unknown>(`/api/platform/organisations/${id}`, send("DELETE")),
+  addPerson: (id: string, p: { user: string; display_name?: string; password?: string; is_admin: boolean }) => request<PlatformOrganisation>(`/api/platform/organisations/${id}/people`, send("POST", p)),
+  setPlatformAdmin: (user: string, on: boolean) => request<unknown>("/api/platform/admins", send("PUT", { user, on })),
   publicSite: (id: string) => request<PublicSite>(`/api/projects/${id}/public-site`),
   savePublicSite: (id: string, on: boolean, documents: string[], address?: string) => request<PublicSite>(`/api/projects/${id}/public-site`, send("PUT", { on, documents, address })),
   siteVersions: (id: string, featureId?: string) => request<SiteVersions>(`/api/projects/${id}/site/versions${featureId ? `?feature_id=${featureId}` : ""}`),
@@ -89,9 +130,9 @@ export const api = {
   undoReopen: (runId: string) => request<{ stage_no: number }>(`/api/runs/${runId}/undo-reopen`, send("POST")),
   stages: () => request<{ stages: StageDef[]; releases: string[] }>("/api/stages"),
   workspaces: () => request<Workspace[]>("/api/workspaces"),
-  createWorkspace: (body: Omit<Workspace, "id" | "created_at" | "latest_run_id" | "archived">) =>
+  createWorkspace: (body: Omit<Workspace, "id" | "created_at" | "latest_run_id" | "archived" | "menu_off">) =>
     request<Workspace>("/api/workspaces", { method: "POST", body: JSON.stringify(body) }),
-  updateWorkspace: (id: string, body: Omit<Workspace, "id" | "created_at" | "latest_run_id" | "archived">) =>
+  updateWorkspace: (id: string, body: Omit<Workspace, "id" | "created_at" | "latest_run_id" | "archived" | "menu_off">) =>
     request<Workspace>(`/api/workspaces/${id}`, { method: "PUT", body: JSON.stringify(body) }),
 
   health: () => request<{ ok: boolean; env_changed?: boolean }>("/api/health"),
@@ -171,12 +212,12 @@ export const api = {
   },
   featuresByRelease: (runId: string, refresh = false) =>
     request<FeaturesByRelease>(`/api/runs/${runId}/imports/by-release?refresh=${refresh}`),
-  createImport: (runId: string, body: { name: string; text: string; browse_items: BrowseItem[]; split_commas: boolean }) =>
+  createImport: (runId: string, body: { name: string; text: string; browse_items: BrowseItem[]; split_commas: boolean; files_only: boolean }) =>
     request<{ batch_id: string }>(`/api/runs/${runId}/imports`, { method: "POST", body: JSON.stringify(body) }),
   listImports: (workspaceId: string) => request<ImportBatchSummary[]>(`/api/workspaces/${workspaceId}/imports`),
   getImport: (batchId: string) => request<ImportBatch>(`/api/imports/${batchId}`),
   // members and identity
-  members: (wsId: string) => request<{ roles: string[]; members: Member[] }>(`/api/workspaces/${wsId}/members`),
+  members: (wsId: string) => request<{ roles: RoleName[]; members: Member[]; everywhere: (Member & { is_admin: boolean })[] }>(`/api/workspaces/${wsId}/members`),
   saveMember: (wsId: string, m: Member) =>
     request<Member>(`/api/workspaces/${wsId}/members`, { method: "PUT", body: JSON.stringify(m) }),
   removeMember: (wsId: string, user: string) => request<unknown>(`/api/workspaces/${wsId}/members/${encodeURIComponent(user)}`, { method: "DELETE" }),
@@ -260,6 +301,10 @@ export const api = {
   uploadSource: (runId: string, fid: string, file: File, docType: string) =>
     request<SourceRow>(`/api/runs/${runId}/features/${fid}/source-files?${new URLSearchParams({ name: file.name, ...(docType ? { doc_type: docType } : {}) })}`,
       { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } }),
+  removeFile: (runId: string, fid: string, id: string) => request<unknown>(`/api/runs/${runId}/features/${fid}/source-files/${id}`, { method: "DELETE" }),
+  /** ids null: every feature of the run. */
+  setFilesOnly: (runId: string, ids: string[] | null, filesOnly: boolean) =>
+    request<{ changed: number; undecided: string[]; discover_again: boolean }>(`/api/runs/${runId}/features/files-only`, { method: "PUT", body: JSON.stringify({ feature_ids: ids, files_only: filesOnly }) }),
   setSourceType: (runId: string, id: string, docType: string) =>
     request<SourceRow>(`/api/runs/${runId}/sources/${id}/type`, { method: "PUT", body: JSON.stringify({ doc_type: docType }) }),
   chooseBranch: (runId: string, frId: string, body: { included?: boolean; branch?: string }) =>
@@ -274,6 +319,8 @@ export const api = {
   // steps 8-10
   extracted: (runId: string, withText = false) =>
     request<{ features: { feature: { id: string; label: string }; documents: ExtractedDoc[] }[] }>(`/api/runs/${runId}/extracted?with_text=${withText}`),
+  ocr: (runId: string) => request<OcrState>(`/api/runs/${runId}/ocr`),
+  scannedPage: (runId: string, docId: string, page: number | null) => `/api/runs/${runId}/extracted/${docId}/page?page=${page ?? 1}`,
   snippet: (runId: string, id: string) => request<Snippet>(`/api/runs/${runId}/snippets/${encodeURIComponent(id)}`),
   requirements: (runId: string) => request<{ features: FeatureRequirements[] }>(`/api/runs/${runId}/requirements`),
   editRequirements: (runId: string, body: { ids: string[]; status?: string; statement?: string; note?: string }) =>
@@ -315,6 +362,19 @@ export const api = {
   saveSignIn: (id: string, sid: string, anyway: boolean) => request<{ roles: SignInState[] }>(`/api/projects/${id}/sign-in/${sid}/save`, send("POST", { anyway })),
   closeSignIn: (id: string, sid: string) => request<{ closed: boolean }>(`/api/projects/${id}/sign-in/${sid}`, { method: "DELETE", keepalive: true }),
   asVisitor: (id: string, portal: string, role: string) => request<{ roles: SignInState[] }>(`/api/projects/${id}/sign-in/visitor`, send("POST", { portal, role })),
+  ticketDraft: (runId: string, fid: string, id: string) => request<TicketDraft>(`${gapItem(runId, fid, id)}/ticket`),
+  createTicket: (runId: string, fid: string, id: string, body: { title: string; description: string; criteria: string[]; evidence: string; picture: boolean; parent: string | null; again: boolean }) =>
+    request<{ warning: string | null }>(`${gapItem(runId, fid, id)}/ticket`, send("POST", body)),
+  similarTickets: (runId: string, fid: string, id: string, words: string, closed: boolean) =>
+    request<{ rows: SimilarTicket[]; words: string; error: string | null; mock: boolean }>(`${gapItem(runId, fid, id)}/similar?${new URLSearchParams({ words, closed: String(closed) })}`),
+  linkTicket: (runId: string, fid: string, id: string, body: { key: string; url?: string; other?: boolean }) => request<GapResult>(`${gapItem(runId, fid, id)}/link`, send("POST", body)),
+  dismissGap: (runId: string, fid: string, id: string, why: string, reason: string) => request<GapResult>(`${gapItem(runId, fid, id)}/dismiss`, send("POST", { why, reason })),
+  undoGapAction: (runId: string, fid: string, id: string, action: string) => request<GapResult>(`${gapItem(runId, fid, id)}/actions/${action}`, { method: "DELETE" }),
+  refreshTickets: (runId: string, fid: string) => request<{ asked: number; found: number }>(`/api/runs/${runId}/gap/${fid}/tickets/refresh`, { method: "POST" }),
+  ticketSettings: (id: string) => request<TicketSettings>(`/api/projects/${id}/tickets`),
+  ticketProject: (id: string, key: string, type?: string) => request<TicketProject>(`/api/projects/${id}/tickets/jira/${encodeURIComponent(key)}${type ? `?type_id=${type}` : ""}`),
+  saveTicketSettings: (id: string, body: { on: boolean; tool: string; project: string; type_id: string; labels: string[]; fields: Record<string, string>; under_feature: boolean }) =>
+    request<TicketSettings>(`/api/projects/${id}/tickets`, send("PUT", body)),
   gapReportUrl: (runId: string, fid: string) => `/api/runs/${runId}/gap/${fid}/report.md`,
   /** Write these documents again and go on to step 15. Without items: only bring the steps after 12 up to date. */
   regenerate: (runId: string, items: { feature_id: string; code: string }[], feedback = "", model: string | null = null, repositories: string[] | null = null) =>
@@ -328,7 +388,7 @@ export const api = {
   publicationFileUrl: (runId: string, path: string) => `/api/runs/${runId}/publication/file?path=${encodeURIComponent(path)}`,
   bundleUrl: (runId: string) => `/api/runs/${runId}/publication/bundle.zip`,
   reportUrl: (runId: string) => `/api/runs/${runId}/report.md`,
-  refreshPr: (runId: string) => request<{ pr_state: string | null }>(`/api/runs/${runId}/publication/refresh`, { method: "POST" }),
+  refreshPr: (runId: string) => request<{ pr_state: string | null; conflict: string | null }>(`/api/runs/${runId}/publication/refresh`, { method: "POST" }),
   changes: (runId: string) => request<{ events: ChangeEvent[]; schedule_minutes: number; mock: boolean }>(`/api/runs/${runId}/changes`),
   dismissChanges: (runId: string, ids: string[], reason: string) =>
     request<unknown>(`/api/runs/${runId}/changes/dismiss`, { method: "POST", body: JSON.stringify({ ids, reason }) }),
@@ -337,6 +397,8 @@ export const api = {
   mockSimulateChange: () => request<{ changed: string[] }>(`/api/dev/mock/simulate-change`, { method: "POST" }),
   mockMergePr: (n: number) => request<unknown>(`/api/dev/mock/merge-pr/${n}`, { method: "POST" }),
 
+  setEntriesFilesOnly: (batchId: string, ids: string[], filesOnly: boolean) =>
+    request<unknown>(`/api/imports/${batchId}/entries`, { method: "PATCH", body: JSON.stringify({ entry_ids: ids, files_only: filesOnly }) }),
   toggleEntries: (batchId: string, entryIds: string[], included: boolean) =>
     request<{ included_total: number }>(`/api/imports/${batchId}/entries`, {
       method: "PATCH", body: JSON.stringify({ entry_ids: entryIds, included }),

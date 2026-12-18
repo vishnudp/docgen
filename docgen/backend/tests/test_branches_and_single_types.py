@@ -64,7 +64,7 @@ def test_branch_per_repository(make_container):
         assert "release/q12" in client.get(f"/api/workspaces/{ws}/repositories/{repo['id']}/branches").json()["branches"]
         url = f"/api/runs/{run_id}/repositories/{repo['id']}/branch"
         bad = client.put(url, json={"branch": "nope"})
-        assert bad.status_code == 422 and "GITHUB_TOKEN" in bad.json()["detail"]
+        assert bad.status_code == 422 and "GitHub is not connected" in bad.json()["detail"]
         # set before discovery: discovery uses it
         assert client.put(url, json={"branch": "main"}).json()["branch"] == "main"
         assert client.post(f"/api/runs/{run_id}/stages/5/confirm").status_code == 200

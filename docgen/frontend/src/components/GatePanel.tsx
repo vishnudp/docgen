@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { ROLE_TEXT, rolesIn, useMe } from "../me";
+import { may, rolesIn, useMe } from "../me";
 import type { Approval, StageDef, StageRun } from "../types";
 
-const roleText = (r: string) => (ROLE_TEXT[r] ?? r).toLowerCase();
+/** Who decides at each gate (backend/app/roles.py, GATE). */
+const GATE: Record<number, string> = { 7: "approve_sources", 10: "approve_requirements", 12: "approve_architecture", 15: "approve_documents", 17: "publish" };
 
 /** Approve, request changes, or reject a gate, with the reason recorded. Shows who may decide. */
 export function GatePanel({ def, runId, stage, workspaceId, onChanged, onApproved, blockers = [], documents = [], approveText = "Approve", acceptText }: {
@@ -19,13 +20,15 @@ export function GatePanel({ def, runId, stage, workspaceId, onChanged, onApprove
   const [error, setError] = useState<string | null>(null);
   const { me } = useMe();
   const mine = rolesIn(me, workspaceId);
+  const [deciders, setDeciders] = useState<string[]>([]);
   const [history, setHistory] = useState<Approval[]>([]);
+  useEffect(() => { api.roles(workspaceId).load().then((r) => setDeciders(r.roles.filter((x) => x.can.includes(GATE[def.no])).map((x) => x.title))).catch(() => setDeciders([])); }, [workspaceId, def.no]);
 
   useEffect(() => {
     api.approvals(runId).then((a) => setHistory(a.filter((x) => x.stage_no === def.no))).catch(() => setHistory([]));
   }, [runId, def.no, stage?.status]);
 
-  const allowed = mine.some((r) => def.gate_roles.includes(r));
+  const allowed = may(me, workspaceId, GATE[def.no]);
   const waiting = stage?.status === "awaiting_review";
 
   async function decide(decision: "approve" | "request_changes" | "reject", accept = false) {
@@ -47,9 +50,9 @@ export function GatePanel({ def, runId, stage, workspaceId, onChanged, onApprove
     <section className="gate">
       <h2>Decision</h2>
       <p className="muted small">
-        Decided by {/^a/i.test(roleText(def.gate_roles[0])) ? "an" : "a"} {def.gate_roles.map(roleText).join(" or ")}.
+        {deciders.length > 0 && `Roles that decide: ${deciders.join(", ")}. `}
         You are {me.mode === "local" ? "acting as" : "signed in as"} <strong>{me.display_name}</strong>
-        {mine.length ? ` (${mine.map(roleText).join(", ")})` : ", who has no role in this project"}.
+        {mine.length ? ` (${mine.join(", ")})` : ", who has no role in this project"}.
       </p>
       {waiting && (
         <>

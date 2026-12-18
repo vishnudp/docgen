@@ -124,7 +124,7 @@ async def consolidate_feature(ctx: StageContext, f: dict, turns_for_model) -> di
                                .order_by(SourceDocument.code)))
         snippets = [{"id": sec["id"], "title": f"{d.title}{' / ' + sec['heading'] if sec['heading'] else ''}"
                      + (f" (page {sec['page']})" if sec.get("page") else "")
-                     + (" [OCR, may contain errors]" if d.extractor == "tesseract-ocr" else ""),
+                     + (" [OCR, may contain errors]" if sec.get("ocr") or d.extractor == "tesseract-ocr" else ""),
                      "text": sec["text"]} for d in docs for sec in d.sections]
     if not snippets:
         return NO_SOURCES

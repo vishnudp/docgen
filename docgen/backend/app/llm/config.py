@@ -34,9 +34,15 @@ class ProviderConfig(BaseModel):
     api_key_env: str | None = None
     timeout_s: float = 120
     keep_alive: str | None = None   # Ollama: how long the model stays loaded between requests
+    # of a model that was added in the app (app/llm/added.py)
+    key: str | None = Field(default=None, repr=False)      # None: from the environment
+    needs_key: bool = True
+    public_only: bool = False       # an organisation typed the address, so it must not lead into the network of the server
 
     @property
     def api_key(self) -> str | None:
+        if self.key is not None:
+            return self.key or None
         return _env(self.api_key_env) if self.api_key_env else None
 
 
@@ -49,6 +55,7 @@ class ModelConfig(BaseModel):
     structured_output: Literal["schema", "json", "prompt"] = "prompt"
     whole_document: bool = False    # write a document in one request, instead of one request for each section
     source_chars: int | None = None # evidence sent with one request; None: DOCUMENT_SOURCE_CHARS
+    problem: str | None = None      # why it cannot be used at the moment
     think: bool | None = None       # Ollama reasoning models: false skips the hidden reasoning, which is slow
 
     @property

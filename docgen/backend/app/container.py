@@ -1,7 +1,7 @@
 """Wires the shared services once per process. Tests build their own container with fakes."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy.orm import sessionmaker
 
@@ -18,6 +18,7 @@ from app.prompts.registry import PromptRegistry
 from app.prompts.runner import PromptRunner
 from app.tools.base import ToolRegistry
 from app.tools.factory import build_tool_registry
+from app.models import DEFAULT_TENANT
 from app.workers import WorkerPool
 
 
@@ -33,6 +34,11 @@ class Container:
     tools: ToolRegistry
     agent: AgentRunner
     jobs: JobManager
+    # Whose connections, cache and models these are (app/tenancy.py). `root`: the shared services this was made from; None: these are they
+    root: Container | None = None
+    tenant_id: str = DEFAULT_TENANT
+    tenant_revision: int = 0
+    tenants: dict[str, Container] = field(default_factory=dict)
 
 
 def build_container(settings: Settings, llm_config: LLMConfig | None = None,
@@ -56,5 +62,5 @@ def build_container(settings: Settings, llm_config: LLMConfig | None = None,
         runner=runner,
         tools=tool_registry,
         agent=AgentRunner(runner, tool_registry),
-        jobs=JobManager(),
+        jobs=JobManager(settings.jobs_at_once),
     )

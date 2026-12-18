@@ -26,7 +26,7 @@ export function SnippetPeek({ runId, id, quote, onClose }: { runId: string; id: 
       {s && (
         <>
           <p className="muted small">{s.document}{s.heading ? `, ${s.heading}` : ""}{s.page ? `, page ${s.page}` : ""}
-            {s.extractor === "tesseract-ocr" ? ". Read by OCR; may contain errors." : ""}{s.mock ? ". Mock data." : ""}</p>
+            {s.ocr != null || s.extractor === "tesseract-ocr" ? ". Read from a scan; may contain errors." : ""}{s.mock ? ". Mock data." : ""}</p>
           <p className="peek__text">{body}</p>
         </>
       )}

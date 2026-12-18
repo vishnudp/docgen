@@ -1,3 +1,4 @@
+import type { MenuKey } from "./projectMenu";
 export type StageStatus =
   | "locked" | "ready" | "running" | "awaiting_review" | "completed" | "failed" | "stale" | "cancelled";
 
@@ -11,7 +12,6 @@ export interface StageDef {
   implemented: boolean;
   mode: "auto" | "input" | "gate";
   start_label: string;
-  gate_roles: string[];
   request_changes_to: number | null;
   reject_to: number | null;
 }
@@ -60,6 +60,7 @@ export interface Workspace {
   llm_policy: LLMPolicy;
   created_at: string;
   archived: boolean;
+  /** Items of its menu that are switched off (projectMenu.ts). */ menu_off: string[];
   latest_run_id: string | null;
 }
 
@@ -92,9 +93,39 @@ export interface ModelTask { route: string; title: string; where: string; hint: 
 
 export type AuthMode = "local" | "password";
 /** Who is using the app, with their roles in every project. `user` null: not signed in. */
-export interface Me { mode: AuthMode; user: string | null; display_name: string | null; is_admin: boolean; roles: Record<string, string[]>; no_accounts?: boolean }
-export interface Account { user: string; display_name: string; is_admin: boolean; active: boolean; created_at: string }
-export interface RoleInfo { roles: { role: string; title: string }[]; can: { what: string; roles: string[] }[] }
+export interface OrganisationRef { id: string; name: string; active: boolean; /** Address of the picture. */ logo: string | null }
+/** `address`: its part of public addresses, used when there are `several` organisations. `public_base`: everything before it. */
+export interface OrganisationFace { logo: string | null; address: string | null; public_base: string; several: boolean }
+export interface ProjectMenusState { items: { key: MenuKey; title: string; about: string; inside: MenuKey | null }[]; projects: { id: string; name: string; archived: boolean; off: string[] }[] }
+/** `is_admin`: of the organisation that is looked at. */
+export interface Me { mode: AuthMode; user: string | null; display_name: string | null; is_admin: boolean; is_platform_admin: boolean; organisation: OrganisationRef | null; organisations: OrganisationRef[]; /** By project: keys of their roles, the names of those, and what they may do there (backend/app/roles.py). */ roles: Record<string, string[]>; titles: Record<string, string[]>; can: Record<string, string[]>; no_accounts?: boolean }
+/** `manage`: this organisation may set the password and switch the sign-in off. */
+export interface Account { user: string; display_name: string; is_admin: boolean; active: boolean; created_at: string; manage: boolean; /** In every project. */ roles: string[]; /** By project. */ projects: Record<string, string[]> }
+export type ConnectionKind = "jira" | "confluence" | "github" | "postman" | "tickets";
+export interface Connection { kind: ConnectionKind; connected: boolean; from: "own" | "server" | null; values: Record<string, string>; token: boolean; problem: string | null; by: string | null; at: string | null }
+export interface Limits { projects: number | null; people: number | null; tokens_month: number | null; steps_at_once: number | null }
+export interface OrganisationUse { projects: number; people: number; tokens_month: number }
+export interface ModelName { alias: string; locality: string }
+export interface Organisation extends OrganisationFace { id: string; name: string; uses_server: boolean; mock: boolean; limits: Limits; used: OrganisationUse; models: ModelName[]; connections: Connection[] }
+export interface OrganisationEvent { at: string; actor: string; action: string; project: string | null; detail: Record<string, unknown> }
+export interface PlatformOrganisation extends OrganisationFace {
+  id: string; name: string; status: "active" | "paused"; uses_server: boolean; created_at: string; models: string[] | null; limits: Limits; used: OrganisationUse; connected: string[]; last_step_at: string | null;
+  admins: { user: string; display_name: string }[];
+}
+export interface Platform { organisations: PlatformOrganisation[]; models: ModelName[]; admins: { user: string; display_name: string; active: boolean }[]; jobs_at_once: number; database: string; sign_in: boolean }
+/** A model that was added in the app. `tenant_id` null: the platform releases it to the organisations it chooses. */
+export interface AddedModel { id: string; tenant_id: string | null; alias: string; kind: "ollama" | "own" | "openai" | "anthropic"; model: string; address: string; locality: string; has_key: boolean; by_platform: boolean; created_by: string; created_at: string }
+export interface NewModel { kind: AddedModel["kind"]; model: string; alias: string; address: string; token: string }
+export interface PlatformModels {
+  /** `installed` null: it does not run in Ollama here. */ models: { alias: string; model: string; locality: string; installed: boolean | null }[]; added: AddedModel[];
+  installed: { name: string; size: number | null; parameters: string | null }[]; problem: string | null;
+  downloads: { name: string; status: string; running: boolean; finished: boolean; error: string | null; done: number; total: number }[];
+}
+export interface RoleName { key: string; title: string }
+/** `since`: where the role comes from. `changed`: it may do something else here than one level above. */
+export interface RoleRow extends RoleName { can: string[]; since: "standard" | "organisation" | "project"; changed: boolean; locked: boolean; used: number }
+export interface RolesState { level: "organisation" | "project"; permissions: { key: string; title: string; group: string }[]; roles: RoleRow[]; may_change: boolean; projects_that_differ: string[] }
+export interface AccountList { accounts: Account[]; roles: RoleName[]; projects: { id: string; name: string; archived: boolean; roles: RoleName[] }[] }
 export interface ShownVersion { id: string; version: number; status: DocMeta["status"] }
 /** `mode` null: as the project. `choice`: a version id, "hidden", or null for the rule of the feature. */
 export interface SiteVersionsFeature {
@@ -160,6 +191,8 @@ export interface ImportEntry {
   notes: string[];
   possible_duplicate_of: number[];
   included: boolean;
+  /** Uploaded files instead of Jira and Confluence. Not in a preview. */
+  files_only?: boolean;
 }
 
 export interface ImportStats {
@@ -220,7 +253,7 @@ export interface ImportBatchSummary {
   status: "processing" | "saved" | "failed" | "superseded";
   stats: ImportStats | Record<string, never>;
   created_at: string;
-  options: { split_commas?: boolean };
+  options: { split_commas?: boolean; files_only?: boolean };
   browse_count: number;
 }
 
@@ -360,6 +393,7 @@ export interface SiteFeature {
 }
 export interface Site {
   /** Documents whose newest version is not the one shown. For the team only. */ waiting?: number;
+  /** In the app always; on the public site when it has a logo. */ organisation?: { name: string; logo: string | null };
   project: { id: string; name: string; platform: string; description: string; docs_site_url: string };
   features: SiteFeature[]; empty: { id: string; name: string; category: "product" | "other"; parent_id: string | null; place: number }[];
   totals: { features: number; topics: number; documents: number; diagrams: number };
@@ -400,6 +434,9 @@ export interface Feature {
   candidates: Candidate[];
   notes: string[];
   mock: boolean;
+  /** Uploaded files instead of Jira and Confluence. */
+  files_only: boolean;
+  files: { id: string; title: string; doc_type: string; size: number | null }[];
   action: "create" | "update" | "skip" | null;
   action_ack: boolean;
   existing_docs: ExistingDocs;
@@ -436,7 +473,7 @@ export interface Expectation {
 }
 
 export interface FeatureSources {
-  feature: { id: string; label: string; documents: string[]; jira_key: string | null };
+  feature: { id: string; label: string; documents: string[]; jira_key: string | null; files_only: boolean };
   sources: SourceRow[];
   repositories: FeatureRepo[];
   postman: Postman[];
@@ -446,7 +483,7 @@ export interface FeatureSources {
 export interface ExtractedDoc {
   id: string; code: string; title: string; kind: string; doc_type: string; status: string; extractor: string;
   text_chars: number; warnings: string[]; mock: boolean;
-  sections: { id: string; heading: string; page: number | null; chars?: number; text?: string }[];
+  sections: { id: string; heading: string; page: number | null; chars?: number; text?: string; /** Read from a scan: how sure the engine was, 0 to 1. */ ocr?: number | null }[];
 }
 
 export interface Requirement {
@@ -469,7 +506,9 @@ export interface FeatureRequirements {
   requirements: Requirement[];
 }
 
-export interface Snippet { id: string; document: string; heading: string; page: number | null; text: string; extractor: string; mock: boolean }
+export interface Snippet { id: string; document: string; heading: string; page: number | null; text: string; extractor: string; mock: boolean; ocr?: number | null }
+/** Reading of scanned pages on this server. */
+export interface OcrState { on: boolean; ready: boolean; languages: string[]; names: string[]; missing: string[]; how: string | null }
 
 export interface Approval { stage_no: number; decision: string; actor: string; roles: string[]; comment: string; return_to: number | null; at: string }
 
@@ -520,7 +559,25 @@ export interface GapItem {
 export interface GapResult extends Omit<GapItem, "classification"> {
   classification: GapItem["classification"] | "unchecked"; text: string; type: string; method: "model" | "words" | null; model: string | null; changed: boolean;
   /** What the running portal showed. null: not looked up. */ screen: { seen: boolean; screen?: string; path?: string; role?: string; svg?: string | null } | null;
+  tickets: GapTicket[];
+  /** Not counted as a gap, with the reason. */ dismissed: GapDismissed | null;
+  /** Done for a similar requirement with another wording. A hint only. */ earlier: GapEarlier[];
 }
+
+export interface GapTicket { id: string; key: string; title: string; url: string | null; status: string | null; closed: boolean; tool: string; origin: "created" | "linked"; mock: boolean; by: string; at: string; found: string }
+export interface GapDismissed { id: string; why: "false_positive" | "not_needed"; reason: string; by: string; at: string; found: string; earlier_run: boolean }
+export type GapEarlier = GapTicket & GapDismissed & { text: string; kind: "ticket" | "dismissed" };
+export interface TicketDraft {
+  title: string; description: string; criteria: string[]; own_criteria: boolean; evidence: string; picture: string | null; parents: { key: string; name: string }[]; parent: string | null;
+  where: { ready: boolean; tool: "jira" | "other"; name: string; why: string | null; type?: string; labels?: string[]; mock?: boolean };
+}
+export interface SimilarTicket { key: string; title: string; status: string | null; closed: boolean; type: string | null; updated: string | null; url: string | null; linked: boolean; shared: number | null; of: number }
+export interface TicketSettings {
+  on: boolean; tool: "jira" | "other"; project: { key: string; name: string } | null; type: { id: string; name: string } | null; labels: string[]; fields: Record<string, { name: string; value: string }>;
+  under_feature: boolean; may_change: boolean; suggested_project: string | null; jira: { live: boolean; address: string | null }; other: { live: boolean; name: string } | null;
+}
+export interface TicketProject { key: string; name: string; may_create: boolean; types: { id: string; name: string }[];
+  asked: { id: string; name: string; kind: "one" | "many" | "text" | "long" | "number" | "unknown"; options: { id: string; name: string }[] }[] }
 
 export interface GapLive {
   status: "none" | "running" | "done" | "stopped" | "failed"; error: string | null;
@@ -531,6 +588,7 @@ export interface GapLive {
 export interface GapFeature extends GapLive {
   feature_id: string; label: string; requirements: number; files: number; has_code: boolean; waiting: number; checked_by_model: number;
   calls_all: number; calls_first: number; counts: Record<GapResult["classification"] | "by_words", number>;
+  /** Gaps that were not dismissed, those of them with a ticket, and the dismissed results. */ actions: { gaps: number; with_ticket: number; dismissed: number };
   /** The code that is compared. Empty: none was read yet. */
   code_from: { id?: string | null; repo: string; branch: string | null; sha: string; date: string | null; mock: boolean; files: number | null }[];
   /** What to start the choice with. */

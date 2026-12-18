@@ -33,9 +33,9 @@ export function ConfluenceSettings({ project }: { project: Workspace }) {
   return (
     <>
       <form className="settings__form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {!state.live && <p className="notice notice--warn small">Confluence is not connected on the server, so nothing real is written. Set CONFLUENCE_BASE_URL, CONFLUENCE_EMAIL and CONFLUENCE_API_TOKEN in backend/.env.</p>}
+        {!state.live && <p className="notice notice--warn small">Confluence is not connected, so nothing real is written. An administrator connects it under <a href="#organisation/connections">Organisation, Connections</a>.</p>}
         <label className="check"><input type="checkbox" checked={on} disabled={!state.may_change || busy} onChange={(e) => { setNote(""); setOn(e.target.checked); }} />
-          <span>Allow writing documents to Confluence <span className="small muted">Nothing is written by itself. A documentation lead or an administrator chooses each document and its version.</span></span></label>
+          <span>Allow writing documents to Confluence <span className="small muted">Nothing is written by itself. A person chooses each document and its version.</span></span></label>
         {on && <>
           <div className="field">
             <label htmlFor="cf-space">Space</label>
@@ -55,7 +55,7 @@ export function ConfluenceSettings({ project }: { project: Workspace }) {
             <span className="small muted" role="status">{note || (dirty ? "Not saved yet." : "")}</span>
             {problem && <p className="field__error" role="alert">{problem}</p>}
           </div>
-        ) : <p className="small muted">Only a documentation lead or an administrator can change this.</p>}
+        ) : <p className="small muted">Your role in this project does not allow changing this.</p>}
       </form>
       {state.on && <div className="settings__form settings__form--wide"><h2 className="settings__h">Documents in Confluence</h2><ConfluencePages projectId={project.id} state={state} onState={setState} /></div>}
     </>

@@ -24,7 +24,7 @@ export function RepoCatalog({ repos, busy, runId, workspaceId, act, hint, branch
       <p className="muted small">{hint ?? "Add every repository that holds code for these features. They are used for branches, API analysis and diagrams."}</p>
       {repos.some((r) => r.mock) && (
         <p className="notice notice--warn small">GitHub is not connected, so the branches and code of repositories marked "example data" are
-          made up. Set <code>GITHUB_TOKEN</code> in <code>backend/.env</code>, restart the backend and run discovery again.</p>
+          made up. Connect it under <a href="#organisation/connections">Organisation, Connections</a> and run discovery again.</p>
       )}
       <div className="repo-kinds">
         {KINDS.filter(([k]) => visible(k)).map(([k, text]) => (

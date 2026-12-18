@@ -253,13 +253,14 @@ def merged(reqs: list[dict], code: Code, matches: dict[str, Match], stored: dict
 
 def waiting(items: list[dict]) -> list[str]:
     """Requirements the model has still to look at, the most important first."""
-    todo = [i for i in items if i["classification"] == "unchecked" and not i["override"]]
+    todo = [i for i in items if i["classification"] == "unchecked" and not i["override"] and not i.get("dismissed")]
     todo.sort(key=lambda i: (_TYPE_ORDER.get(i["type"], 9), -i["score"], i["requirement"]))
     return [i["requirement"].removeprefix("REQ:") for i in todo]
 
 
 def counts(items: list[dict]) -> dict[str, int]:
     out = {k: 0 for k in (*CHECKED, "unchecked")}
+    items = [i for i in items if not i.get("dismissed")]      # a dismissed result is counted on its own (tickets.actions)
     for i in items:
         out[docbuild.effective_class(i)] += 1
     out["by_words"] = sum(1 for i in items if i["method"] == "words" and not i["override"])

@@ -15,7 +15,7 @@ from app.domain.issues import jira_keys
 from app.domain.portals import FeatureConfig, Portal, Role, Step, chosen, config_of
 from app.domain.project import ProjectSettings
 from app.domain.storage import run_dir
-from app.domain.swagger import _allowed
+from app.domain.swagger import check_address
 from app.models import Feature, MasterFeature, PipelineRun, UiExploration, Workspace, utcnow
 from app.tools.playwright_mcp import Browser, BrowserError, error_text, why_not
 
@@ -108,7 +108,7 @@ async def _explore(base, run_id: str, fid: str) -> None:
     where = chosen(cfg, portals)
     private = {h.strip().lower() for h in s.playwright_private_hosts.split(",") if h.strip()}
     for p, _ in where:
-        await _allowed(p.url, private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
+        await check_address(p.url, private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
     pages: list[dict] = []
     total = sum(len(roles) for _, roles in where) * cfg.max_pages + len(cfg.steps)
 
@@ -163,7 +163,7 @@ class Visit:
                 continue
             done.add(url)
             if ui_check.origin(url) != ui_check.origin(self.portal.url):
-                await _allowed(ui_check.origin(url), self.private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
+                await check_address(ui_check.origin(url), self.private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
             r = await self.b.call("browser_navigate", url=url)
             if r.failed:
                 yield self._page(url, None, [f"The page did not open: {error_text(r.text)}"])

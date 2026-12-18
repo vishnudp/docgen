@@ -5,7 +5,7 @@ Later stages add their own tables (features, sources, baselines, documents ...) 
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint, false
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime
@@ -19,13 +19,75 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+DEFAULT_TENANT = "default"       # the organisation that was here before there were several. It uses the connections of backend/.env
+
+
+class Tenant(Base):
+    """An organisation: it owns projects, people, connections and limits, and sees nothing of another one (app/tenancy.py)."""
+
+    __tablename__ = "tenants"
+    __table_args__ = (Index("uq_tenant_address", "address", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    address: Mapped[str | None] = mapped_column(String(60), nullable=True)      # names it in public addresses, when there are several organisations
+    logo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True, nullable=True)     # a small PNG (app/domain/logo.py)
+    logo_mark: Mapped[str | None] = mapped_column(String(16), nullable=True)                 # changes with the logo
+    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")      # active | paused
+    # True: what it has not connected itself comes from backend/.env. Only for the organisation that runs the server
+    uses_server: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    connections: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")      # {"jira": {address, email, at, by}}, without tokens
+    secrets: Mapped[str | None] = mapped_column(Text, nullable=True)                        # the tokens, encrypted (app/secret_box.py)
+    models: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)     # aliases it may use. None: all
+    limits: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")           # see tenancy.Limits
+    # {role: {"can": [permissions], "title": only for a role of its own}}: what differs from the standard (app/roles.py)
+    roles: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    deleted_usage: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")    # {"2026-12": tokens} of projects deleted since
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")           # grows with every change of what is above
+    created_by: Mapped[str] = mapped_column(String(120), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class TenantMember(Base):
+    """Who belongs to an organisation. `is_admin`: every role in every project of it, and manages its people and connections."""
+
+    __tablename__ = "tenant_members"
+
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    user: Mapped[str] = mapped_column(ForeignKey("accounts.user", ondelete="CASCADE"), primary_key=True, index=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    roles: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")      # in every project of the organisation
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class AddedModel(Base):
+    """A model that was added in the app (app/llm/added.py). `tenant_id` None: the platform offers it to the organisations it chooses."""
+
+    __tablename__ = "added_models"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str | None] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True, nullable=True)
+    alias: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(20))            # ollama | own | openai | anthropic
+    model: Mapped[str] = mapped_column(String(200))
+    address: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    secret: Mapped[str | None] = mapped_column(Text, nullable=True)      # its key, encrypted
+    context_window: Mapped[int] = mapped_column(Integer, default=32768, server_default="32768")
+    thinks: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())      # reasons before it answers; that is switched off, because it is slow
+    by_platform: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_by: Mapped[str] = mapped_column(String(120), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
 class Workspace(Base):
     """A project, as it is called in the app. It owns its runs, features, repositories, people and settings."""
 
     __tablename__ = "workspaces"
+    __table_args__ = (Index("uq_workspace_name", "tenant_id", "name", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    name: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), default=DEFAULT_TENANT, server_default=DEFAULT_TENANT, index=True)
+    name: Mapped[str] = mapped_column(String(120), index=True)
     platform: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text, default="")
     releases: Mapped[list] = mapped_column(JSON, default=list)
@@ -39,6 +101,10 @@ class Workspace(Base):
     site_versions: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")      # see app/domain/site_versions.py
     # {"on": bool, "space": {"id", "key", "name"}, "parent": {"id", "title", "url"} | None}: may this app write to Confluence, and where
     confluence: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    # {"on": bool, "tool": "jira" | "other", "project": {"key", "name"}, "type": {"id", "name"}, "labels": [], "fields": {}}: where people create tickets (app/domain/tickets.py)
+    tickets: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    roles: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")      # what differs from the roles of the organisation, like Tenant.roles
+    menu_off: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")   # items of its menu that are switched off (app/domain/project_menu.py)
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_by: Mapped[str] = mapped_column(String(120), default="local-user")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
@@ -125,6 +191,7 @@ class AuditEvent(Base):
     __tablename__ = "audit_events"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)      # for what is about an organisation itself
     workspace_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     run_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     actor: Mapped[str] = mapped_column(String(120), default="system")
@@ -139,6 +206,7 @@ class LLMCall(Base):
     __tablename__ = "llm_calls"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(String(36), default=DEFAULT_TENANT, server_default=DEFAULT_TENANT, index=True)
     run_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     stage_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     prompt_id: Mapped[str] = mapped_column(String(120))
@@ -228,6 +296,7 @@ class ImportEntry(Base):
     notes: Mapped[list] = mapped_column(JSON, default=list)
     possible_duplicate_of: Mapped[list] = mapped_column(JSON, default=list)
     included: Mapped[bool] = mapped_column(Boolean, default=True)
+    files_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())      # uploaded files instead of Jira and Confluence, see app/domain/files_only.py
 
     batch: Mapped[ImportBatch] = relationship(back_populates="entries")
 
@@ -235,16 +304,30 @@ class ImportEntry(Base):
 # ============================================================================ steps 3-10
 
 class Account(Base):
-    """A person who can sign in (AUTH_MODE=password). `is_admin`: every role in every project, and manages accounts."""
+    """A person who can sign in (AUTH_MODE=password). Which organisations they belong to: TenantMember. `is_platform_admin`: manages the
+    organisations, which alone gives no access to the projects in them."""
 
     __tablename__ = "accounts"
 
     user: Mapped[str] = mapped_column(String(120), primary_key=True)
     display_name: Mapped[str] = mapped_column(String(120))
     password_hash: Mapped[str] = mapped_column(String(300))
-    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_platform_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class AccountIdentity(Base):
+    """Which person of a sign-in service (provider and its permanent number for them) owns an account. Base for SSO, see app/sso.py."""
+
+    __tablename__ = "account_identities"
+
+    provider: Mapped[str] = mapped_column(String(60), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user: Mapped[str] = mapped_column(ForeignKey("accounts.user", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320), default="")      # as it was then, for administrators; nobody is recognised by it
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class SignIn(Base):
@@ -255,6 +338,7 @@ class SignIn(Base):
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user: Mapped[str] = mapped_column(ForeignKey("accounts.user", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True)      # the organisation they are looking at
 
 
 class WorkspaceMember(Base):
@@ -311,6 +395,7 @@ class MasterFeature(Base):
     site_versions: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")      # see app/domain/site_versions.py
     prompts: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")   # {doc_key: {"extra": text, "sections": {section key: what to write}}}
     playwright: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")      # FeatureConfig in app/domain/portals.py; empty: off
+    files_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())      # uploaded files instead of Jira and Confluence, see app/domain/files_only.py
     created_by: Mapped[str] = mapped_column(String(120), default="system")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
@@ -341,6 +426,7 @@ class Feature(Base):
     candidates: Mapped[list] = mapped_column(JSON, default=list)
     notes: Mapped[list] = mapped_column(JSON, default=list)
     mock: Mapped[bool] = mapped_column(Boolean, default=False)
+    files_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())      # uploaded files instead of Jira and Confluence, see app/domain/files_only.py
     # step 4
     action: Mapped[str | None] = mapped_column(String(10), nullable=True)  # create | update | skip
     action_ack: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -596,6 +682,38 @@ class GapCheck(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_by: Mapped[str] = mapped_column(String(120), default="system")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class GapAction(Base):
+    """What a person did about a result of the GAP analysis: a ticket created or linked, or the result dismissed. It belongs to the feature and
+    the wording of the requirement, not to a run, so the next run shows it too (app/domain/tickets.py)."""
+
+    __tablename__ = "gap_actions"
+    __table_args__ = (UniqueConstraint("workspace_id", "feature_key", "text_key", "kind", "key", name="uq_gap_action"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    feature_key: Mapped[str] = mapped_column(String(36), index=True)    # the feature of the project; without one, the feature of the run
+    text_key: Mapped[str] = mapped_column(String(64))                   # of the wording of the requirement
+    run_of: Mapped[str] = mapped_column(String(36))                     # the run it was done in. Not a key: the run may be deleted
+    requirement: Mapped[str] = mapped_column(String(60))                # its number in that run
+    text: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(20))                       # ticket | dismissed
+    found: Mapped[str] = mapped_column(String(20))                      # the result at that time
+    # ticket. An empty key: it is being created right now
+    origin: Mapped[str] = mapped_column(String(20), default="")         # created | linked
+    tool: Mapped[str] = mapped_column(String(120), default="")          # jira, or the name of the other tool
+    key: Mapped[str] = mapped_column(String(120), default="")
+    title: Mapped[str] = mapped_column(String(500), default="")
+    url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    mock: Mapped[bool] = mapped_column(Boolean, default=False)
+    # dismissed
+    why: Mapped[str] = mapped_column(String(20), default="")            # false_positive | not_needed
+    reason: Mapped[str] = mapped_column(Text, default="")
+    by: Mapped[str] = mapped_column(String(120))
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class UiExploration(Base):

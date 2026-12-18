@@ -16,9 +16,7 @@ class OpenAICompatibleProvider(LLMProvider):
         self._reasons: set[str] = set()     # models that take max_completion_tokens and no temperature
 
     async def complete(self, model: ModelConfig, req: LLMRequest, on_tokens=None) -> LLMResponse:
-        key = self.cfg.api_key
-        if not key:
-            raise ProviderError(f"missing API key env {self.cfg.api_key_env}")
+        key = await self.ready()
         body: dict = {
             "model": model.model,
             "messages": [{"role": "system", "content": req.system}, *req.messages],
@@ -38,7 +36,7 @@ class OpenAICompatibleProvider(LLMProvider):
             self._for_reasoning(body)
         try:
             async with httpx.AsyncClient(timeout=self.cfg.timeout_s) as client:
-                url, headers = f"{self.cfg.base_url.rstrip('/')}/chat/completions", {"Authorization": f"Bearer {key}"}
+                url, headers = f"{self.cfg.base_url.rstrip('/')}/chat/completions", {"Authorization": f"Bearer {key}"} if key else {}
                 r = await client.post(url, json=body, headers=headers)
                 if r.status_code == 400 and "temperature" in body and any(w in r.text for w in ("max_completion_tokens", "temperature")):
                     self._reasons.add(model.model)
@@ -66,6 +64,6 @@ class OpenAICompatibleProvider(LLMProvider):
     async def health(self, model: ModelConfig) -> tuple[bool, str]:
         if not model.configured:
             return False, "no model id configured"
-        if not self.cfg.api_key:
-            return False, f"set {self.cfg.api_key_env} to enable"
+        if not self.cfg.api_key and self.cfg.needs_key:
+            return False, f"set {self.cfg.api_key_env} to enable" if self.cfg.api_key_env else "its key is missing"
         return True, "credentials present (reachability checked by probe)"

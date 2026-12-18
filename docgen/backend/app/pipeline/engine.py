@@ -31,8 +31,8 @@ class EngineError(RuntimeError):
         self.status_code = status_code
 
 
-def audit(db: Session, action: str, *, workspace_id=None, run_id=None, actor="system", **detail) -> None:
-    db.add(AuditEvent(workspace_id=workspace_id, run_id=run_id, actor=actor, action=action, detail=detail))
+def audit(db: Session, action: str, *, tenant_id=None, workspace_id=None, run_id=None, actor="system", **detail) -> None:
+    db.add(AuditEvent(tenant_id=tenant_id, workspace_id=workspace_id, run_id=run_id, actor=actor, action=action, detail=detail))
 
 
 def create_run(db: Session, workspace_id: str) -> PipelineRun:

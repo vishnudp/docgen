@@ -10,6 +10,7 @@ For each feature to document, finds and classifies:
 * Swagger and Postman: the Swagger links of the project settings are read again, files and links that people add are kept
   (and links found in Jira are offered as suggestions).
 
+A feature that uses uploaded files only is not looked up in Jira and Confluence (app/domain/files_only.py).
 Discovery is repeatable: re-running keeps manual sources, include/exclude choices and manual branch choices.
 """
 from __future__ import annotations
@@ -168,7 +169,7 @@ async def link_repositories(c, run_id: str, ids: list[str] | None = None) -> int
 async def discover_feature(ctx: StageContext, f: dict, repos: list[dict], cache: RepoCache) -> dict:
     c = ctx.container
     tools = c.tools
-    on = set(ctx.workspace["enabled_integrations"])
+    on = set(ctx.workspace["enabled_integrations"]) - ({"jira", "confluence"} if f.get("files_only") else set())
     found: dict[tuple, dict] = {}
     notes: list[str] = []
     fid, keys, name = f["id"], jira_keys(f), f["name"]
@@ -198,7 +199,7 @@ async def discover_feature(ctx: StageContext, f: dict, repos: list[dict], cache:
                     mime=a.get("mimeType"), size=a.get("size"), verification="verified",
                     relation=f"Attached to {issue['key']}", meta={"jira_attachment_id": a["id"]})
 
-    ctx.item(fid, f["label"], "working", "reading Jira")
+    ctx.item(fid, f["label"], "working", "uses uploaded files" if f.get("files_only") else "reading Jira")
     for key in keys if "jira" in on else []:
         if len(keys) > 1:
             ctx.item(fid, f["label"], "working", f"reading Jira, {keys.index(key) + 1} of {len(keys)} issues: {key}")
@@ -388,7 +389,7 @@ async def read_swagger(ctx: StageContext) -> list[str]:
 async def run(ctx: StageContext) -> StageOutcome:
     c = ctx.container
     with c.session_factory() as db:
-        fs = [{"id": f.id, "label": label(f), "jira_key": f.jira_key, "jira_issues": f.jira_issues, "name": f.name, "url": f.url}
+        fs = [{"id": f.id, "label": label(f), "jira_key": f.jira_key, "jira_issues": f.jira_issues, "name": f.name, "url": f.url, "files_only": f.files_only}
               for f in in_scope(db, ctx.run_id)]
         repos = [{"id": r.id, "full_name": r.full_name, "branch": r.branch} for r in
                  db.scalars(select(Repository).where(Repository.workspace_id == ctx.workspace["id"]))]

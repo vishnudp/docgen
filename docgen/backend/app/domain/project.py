@@ -1,7 +1,7 @@
 """A project's own settings and master prompt.
 
-backend/.env holds the defaults; a project stores only what differs from them. Tokens and the addresses they belong to
-stay in the environment: they are never stored in the database.
+backend/.env holds the defaults; a project stores only what differs from them. The connections are those of its organisation
+(app/tenancy.py): a project never has tokens of its own.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import tenancy
 from app.agent.runner import AgentRunner
 from app.config import Settings
 from app.models import PipelineRun, PromptVersion, Workspace
@@ -117,9 +118,10 @@ def effective(base: Settings, own: ProjectSettings) -> Settings:
 
 
 def container_for(c, ws: Workspace):
-    """The shared services with this project's settings. Everything that runs for a project gets this one."""
+    """The services of the project's organisation with this project's settings. Everything that runs for a project gets this one."""
+    c = tenancy.container_of_project(c, ws)
     runner = c.runner.for_platform(ws.platform)
-    return dataclasses.replace(c, settings=effective(c.settings, ProjectSettings(**(ws.settings or {}))), runner=runner,
+    return dataclasses.replace(c, root=c.root or c, settings=effective(c.settings, ProjectSettings(**(ws.settings or {}))), runner=runner,
                                agent=AgentRunner(runner, c.tools))
 
 

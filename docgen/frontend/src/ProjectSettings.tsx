@@ -8,14 +8,15 @@ import { PeopleSettings } from "./components/PeopleSettings";
 import { DocsSiteSettings } from "./components/PublicSiteSettings";
 import { QuarterPicker, sortQuarters } from "./components/QuarterPicker";
 import { RepoCatalog } from "./components/RepoCatalog";
+import { TicketSettings } from "./components/TicketSettings";
 import { useLoad } from "./components/useLoad";
 import { MasterPromptEditor } from "./MasterPromptEditor";
 import { INTEGRATION_LABELS } from "./stages/Stage01Workspace";
 import type { JiraCheck, OwnSettings, ProjectSettings as Settings, SettingKey, Workspace } from "./types";
 
-export const TABS: [string, string][] = [["general", "General"], ["jira", "Jira"], ["code", "Sources and code"], ["portals", "Portals"], ["documents", "Documents"], ["models", "Models"], ["prompt", "Master prompt"], ["people", "People and roles"], ["public", "Docs site"], ["confluence", "Confluence"]];
+export const TABS: [string, string][] = [["general", "General"], ["jira", "Jira"], ["code", "Sources and code"], ["portals", "Portals"], ["documents", "Documents"], ["models", "Models"], ["prompt", "Master prompt"], ["people", "People and roles"], ["public", "Docs site"], ["confluence", "Confluence"], ["tickets", "Tickets"]];
 
-type Base = Omit<Workspace, "id" | "created_at" | "latest_run_id" | "archived">;
+type Base = Omit<Workspace, "id" | "created_at" | "latest_run_id" | "archived" | "menu_off">;
 const baseOf = ({ name, platform, description, releases, docs_site_url, enabled_integrations, llm_policy }: Workspace): Base =>
   ({ name, platform, description, releases, docs_site_url, enabled_integrations, llm_policy });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -71,7 +72,7 @@ export function ProjectSettings({ project, quarters, tab, onTab, onChanged, onGo
         {TABS.map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => onTab(k)}>{t}</button>)}
       </div>
       {error && <div className="notice notice--error" role="alert">{error}</div>}
-      {tab === "prompt" ? <MasterPromptEditor projectId={project.id} /> : tab === "people" ? <PeopleSettings project={project} /> : tab === "public" ? <DocsSiteSettings project={project} /> : tab === "confluence" ? <ConfluenceSettings project={project} /> : field && (
+      {tab === "prompt" ? <MasterPromptEditor projectId={project.id} /> : tab === "people" ? <PeopleSettings project={project} /> : tab === "public" ? <DocsSiteSettings project={project} /> : tab === "confluence" ? <ConfluenceSettings project={project} /> : tab === "tickets" ? <TicketSettings project={project} /> : field && (
         <form className="settings__form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           {tab === "general" && <General project={project} quarters={quarters} base={base} set={set} onGone={onGone} />}
           {tab === "jira" && <Jira project={project} {...field} keys={keys} setKeys={(k) => { setNote(null); setKeys(k); }} releases={base.releases} />}
@@ -140,7 +141,7 @@ function Jira({ project, own, data, onOwn, keys, setKeys, releases }: TabProps &
   const p = { own, data, onOwn };
   return (
     <>
-      <p className="small muted">{jira?.live ? `Connected to ${jira.address}.` : "Jira is not connected, so example issues are used."} The address and the token are set in <code>backend/.env</code> for all projects.</p>
+      <p className="small muted">{jira?.live ? `Connected to ${jira.address}.` : "Jira is not connected, so example issues are used."} The address and the token are set under <a href="#organisation/connections">Organisation, Connections</a>, for all projects.</p>
       <Text label="Jira project keys" hint="For example KB, or several separated by commas. Empty: the projects named in the queries below." value={keys} onChange={setKeys} />
       <h2 className="settings__h">Queries</h2>
       <Own {...p} k="jira_feature_jql" label="Features" hint="The issues that are listed as features." long />

@@ -63,6 +63,12 @@ class PromptRunner:
         other.platform = platform
         return other
 
+    def with_services(self, router: LLMRouter, cache: CacheBackend) -> PromptRunner:
+        """The same runner, with the models and the cache of one organisation."""
+        other = copy.copy(self)
+        other.router, other.cache = router, cache
+        return other
+
     async def run(
         self,
         prompt_id: str,

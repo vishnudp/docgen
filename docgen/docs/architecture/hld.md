@@ -8,9 +8,9 @@ The application is one backend process, a browser program, a database file, and 
 |---|---|---|
 | Screens | React 18, TypeScript, Vite | Steps, approvals, documents, settings, docs site |
 | API and engine | Python 3.10+, FastAPI, Pydantic, SQLAlchemy | Rules, roles, jobs, all access to other systems |
-| Database | SQLite in WAL mode, Alembic | Projects, runs, sources, requirements, documents, audit |
+| Database | SQLite in WAL mode or PostgreSQL, Alembic | Projects, runs, sources, requirements, documents, audit |
 | Cache | Memory and a SQLite file, or Redis | Checked answers of models, results of reading tools |
-| Model server | Ollama, or an online service if allowed | Writing and comparing |
+| Model server | Ollama, another server of one's own, or an online service if allowed. More can be added in the app | Writing and comparing |
 | Diagrams | Mermaid CLI with Chromium | From Mermaid text to SVG |
 | Browser for portals | Playwright MCP (Node.js), optional | Reads the screens of the running portal |
 | Public site | Plain files, nginx or any static hosting | Released documents |
@@ -102,11 +102,11 @@ flowchart TB
 | No. | Step | What happens | Goes on |
 |---|---|---|---|
 | 1 | Start | Project, quarters, sources, models; check that they are ready | By itself |
-| 2 | Bulk import | Paste features or choose them in Jira | By itself, when the list is saved |
-| 3 | Parse and resolve | Find the Jira issue of each feature | After a person confirms |
+| 2 | Bulk import | Paste features or choose them in Jira; choose which of them use uploaded files only | By itself, when the list is saved |
+| 3 | Parse and resolve | Find the Jira issue of each feature, except those that use uploaded files only; upload files | After a person confirms |
 | 4 | Action per feature | Create, update or skip | After a person confirms |
 | 5 | Document selection | Choose the documents | After a person confirms |
-| 6 | Source discovery | Find pages, files, branches, Swagger, Postman | After a person confirms |
+| 6 | Source discovery | Find pages, files, branches, Swagger, Postman. Jira and Confluence are left out for features that use uploaded files only | After a person confirms |
 | 7 | Gate A | Approve the sources, pin the commits | After approval |
 | 8 | Extract and normalize | Text with headings and pages | By itself |
 | 9 | Requirement consolidation | Requirements, contradictions, open questions | By itself |
@@ -126,6 +126,7 @@ flowchart TB
 - A rejection goes back further than a request for changes. The exact targets are in [lld.md](lld.md#22-gates).
 - Step 12 can be switched off for a project. Step 17 is passed over when the project has no docs repository.
 - GAP analysis and Playwright are not steps. Nothing waits for them. Playwright does not need the GAP analysis; the document only shows the last one when it exists.
+- **Files instead of Jira** is a choice for each feature, or for all at once, in steps 2, 3 and 6. The feature keeps it for later runs, and goes through the same steps and gates.
 - **A topic without Jira** runs steps 7 to 14 in one go and stops at Gate D. The gates on the way are recorded as passed without a review, not as approved by a person.
 
 ## 4. How a statement gets into a document
@@ -237,10 +238,12 @@ flowchart TB
 
 ### Growing
 
+When this is done is in [enterprise readiness](enterprise-readiness.md#after-the-approval): after the pilot is approved.
+
 | Limit | Today | To go further |
 |---|---|---|
 | Server processes | One | A job queue such as Celery in place of `pipeline/jobs.py`, and a shared store for sign-ins to portals and wrong passwords |
-| Database | SQLite, one writer at a time | Set `DATABASE_URL` to another database; this has not been tested |
+| Database | SQLite, one writer at a time | PostgreSQL: `python -m app.copy_database` moves the data. The tests for organisations run with it; it has not been in use yet |
 | Cache | File on the server | `REDIS_URL` |
 | Features at the same time at a local model | 2 | A graphics card, then raise `LOCAL_LLM_PARALLEL` and `OLLAMA_NUM_PARALLEL` together |
 | Browsers for Playwright | One visit at a time, up to three open sign-ins | More memory; each browser needs several hundred MB |
@@ -251,13 +254,16 @@ flowchart TB
 |---|---|
 | Sign-in | Own accounts with scrypt hashes. `AUTH_MODE=local` has no protection and is for one person on their own computer |
 | Session | Random token in an HttpOnly cookie, SameSite=Lax, 12 hours. The database has only its SHA-256 hash |
-| Rights | One check runs before every request, so a new endpoint is protected without doing anything. Endpoints then check the role for what they do |
-| Other projects | Answered with "not found", so that nobody learns they exist |
+| Rights | One check runs before every request, so a new endpoint is protected without doing anything. Endpoints then check a permission for what they do. Which role has it is set in the app, for the organisation or for one project |
+| Other projects and organisations | Answered with "not found", so that nobody learns they exist |
 | Changes from other sites | Refused, by comparing the origin of the request |
-| Tokens | Only in `backend/.env`. Results of tools are redacted before they are stored or sent to a model |
-| Links typed by people | Addresses inside the network are refused unless listed |
-| Models | Online models need consent of the project; restricted data never goes there |
+| Organisations | Each request works with the services, connections and cache of one organisation. All share one database and one process, so the person who runs the server can read everything |
+| Tokens | In `backend/.env` for the organisation that runs the server. Others, and the keys of models that were added in the app, are encrypted in the database, with the key outside it. No token is sent to a browser. Results of tools are redacted before they are stored or sent to a model |
+| Links typed by people | Addresses inside the network are refused unless listed. For organisations that do not run the server they are always refused |
+| Models | Online models need consent of the project; restricted data never goes there. A server counts as local only when none of its addresses is on the internet. Organisations can add only online services, never an address in the network |
 | Instructions hidden in sources | Sources are passed as evidence; models get no writing tools in the steps; every answer is checked |
+| Logos | Only PNG, JPG and WebP, up to 3 MB. The picture is read and written again, so nothing else in the file is kept. Shown only to people of the organisation, and on the public site when it is updated |
+| Menu of a project | Hides pages. It is no protection; rights come from roles |
 | Public site | Files only, strict content security policy, GET only |
 | Traces | Audit events for changes of steps, settings and releases; a record of each model request |
 
@@ -268,6 +274,9 @@ flowchart TB
 | Server stops during a step | The step is marked as failed at the next start and can be run again. Finished sections come from the cache |
 | A model does not answer | Tried again, then the next allowed model. If none is left, the step fails with the reason |
 | An answer is wrong in form or has no source | Sent back with the faults, then reduced to what is proven, or marked as not stated |
+| Jira, Confluence or GitHub limits the requests | The app waits as long as it is asked, up to a minute, then says when to try again |
+| A scanned page cannot be read well enough | Nothing from it is used, and step 8 names the page |
+| Somebody changed the same files in the docs repository | Nothing is published; a new preview is needed |
 | One source cannot be read | A warning that names it; the others go on |
 | Portal does not open, or asks for a sign-in | The GAP analysis goes on without it and says so |
 | Writing the public site fails | The old site stays, because the switch is the last action |
@@ -283,5 +292,10 @@ flowchart TB
 | Requirements by rules as the default | Seconds instead of hours, exact quotes | Implied requirements are not found |
 | Code analysis by patterns, not by a model | Same result each time, with file and line | Unknown frameworks are not seen |
 | One process and SQLite | Simple to run and back up | No second server without changes |
+| The menu follows the level: platform, organisation, project | People see where they are, and only what belongs there | Going from one project to the settings of the organisation takes two clicks |
+| Public addresses get the organisation only when there are several | Links of an installation with one organisation stay short and do not change | Addresses move once, when the second one is added; earlier ones lead on |
 | Public site as files | Nothing to break into, works on any hosting | Must be updated by a person |
+| Permissions are checked, not roles | Organisations and projects can change roles without a change of the code | A role can be given too little; the administrator role is therefore fixed |
+| Models added in the app come after those of the file | Nothing that worked before changes by itself | To be used first, a project must choose it |
+| Files or Jira is kept on the feature, not only in the run | A later run starts the same way, with the same files | It has to be changed there when Jira is used again |
 | GAP analysis and Playwright outside the steps | They are slow and optional | Their results do not block an approval |

@@ -8,7 +8,7 @@ from dataclasses import asdict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domain import catalog
+from app.domain import catalog, files_only
 from app.domain.features import issue_fields
 from app.domain.issues import jira_keys, jira_url, read_issues
 from app.domain.project import container_for
@@ -25,6 +25,8 @@ def _entry(m: MasterFeature, position: int) -> Entry:
 
 
 async def _fields(c, m: MasterFeature) -> dict:
+    if m.files_only:
+        return {**files_only.NO_JIRA, "resolution": "manual", "name": m.name, "files_only": True, "notes": ["Added from the feature list.", files_only.NOTE]}
     if m.jira_issues:
         fields, problems = await read_issues(c, jira_keys(m), m.name)
         return {"resolution": "resolved", "name": m.name, "jira_issues": m.jira_issues,   # kept when Jira cannot be read
@@ -52,7 +54,7 @@ async def add_feature(c, db: Session, run_id: str, m: MasterFeature, batch: Impo
     entry_ids = []
     if batch:
         pos = (db.scalar(select(func.max(ImportEntry.position)).where(ImportEntry.batch_id == batch.id)) or 0) + 1
-        e = ImportEntry(batch_id=batch.id, **asdict(_entry(m, pos)))
+        e = ImportEntry(batch_id=batch.id, files_only=m.files_only, **asdict(_entry(m, pos)))
         db.add(e)
         db.flush()
         entry_ids = [e.id]
@@ -65,6 +67,7 @@ async def add_feature(c, db: Session, run_id: str, m: MasterFeature, batch: Impo
     f.action, f.documents, f.doc_mode = "create", [], None
     f.existing_docs = {"status": "not_checked", "detail": "Added from the feature list, so the docs site was not checked."}
     db.flush()
+    files_only.bring_uploads(db, f)
     return f
 
 

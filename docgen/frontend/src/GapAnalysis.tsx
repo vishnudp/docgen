@@ -3,6 +3,7 @@ import { api } from "./api";
 import { DocumentPreview } from "./components/DocumentPreview";
 import { ExpandAll } from "./components/ExpandAll";
 import { AddRepo, RepoRow } from "./components/RepoChoice";
+import { GapActions } from "./components/GapActions";
 import { SnippetPeek } from "./components/SnippetPeek";
 import { useTask } from "./components/useTask";
 import { useLoad } from "./components/useLoad";
@@ -23,7 +24,7 @@ function duration(s: number): string {
 }
 
 /** The optional comparison of requirements with code. Each feature is checked only when someone starts it. */
-export function GapAnalysis({ runId, workspaceId, onGoto, onChanged, onManual }: { runId: string; workspaceId: string; onGoto: (n: number) => void; /** Where Playwright is set up. */ onManual: () => void;
+export function GapAnalysis({ runId, workspaceId, onGoto, onChanged, onManual, onTickets }: { /** Where the ticketing tool is chosen. */ onTickets: () => void; runId: string; workspaceId: string; onGoto: (n: number) => void; /** Where Playwright is set up. */ onManual: () => void;
   onChanged: () => Promise<void> }) {
   const { data, error, reload } = useLoad(() => api.gap(runId), [runId]);
   const [live, setLive] = useState<Record<string, GapLive>>({});
@@ -81,7 +82,7 @@ export function GapAnalysis({ runId, workspaceId, onGoto, onChanged, onManual }:
             <span className="muted small">{headline(f)}</span>
           </summary>
           {open.has(f.feature_id) && <Feature f={f} data={data} runId={runId} workspaceId={workspaceId} repos={repos.data} reloadRepos={repos.reload} models={task.models} automatic={task.automatic}
-            changed={changed} onPeek={setPeek} onGoto={onGoto} onRunChanged={onChanged} onManual={onManual} />}
+            changed={changed} onPeek={setPeek} onGoto={onGoto} onRunChanged={onChanged} onManual={onManual} onTickets={onTickets} />}
         </details>
       ))}
       {peek && <SnippetPeek runId={runId} {...peek} onClose={() => setPeek(null)} />}
@@ -95,12 +96,13 @@ function headline(f: GapFeature): string {
   if (f.status === "running") return `Checking: ${f.progress?.done ?? 0} of ${f.progress?.total ?? 0} requirements`;
   if (!f.checked_by_model) return `${f.requirements} requirements. ${f.status === "none" ? "Not generated yet." : f.status === "failed" ? "The last attempt failed." : "Compared by words only."}`;
   return (["implemented", "partial", "not_found", "cannot_verify", "unchecked"] as Cls[]).filter((k) => f.counts[k])
-    .map((k) => `${f.counts[k]} ${CLASS_TEXT[k].toLowerCase()}`).join(", ");
+    .map((k) => `${f.counts[k]} ${CLASS_TEXT[k].toLowerCase()}`).concat(f.actions.dismissed ? [`${f.actions.dismissed} dismissed`] : []).join(", ");
 }
 
 type Start = { playwright?: boolean; repositories?: { id: string; branch: string }[]; words?: string[]; limit?: number; requirements?: string[]; model?: string | null };
 
-function Feature({ f, data, runId, workspaceId, repos, reloadRepos, models, automatic, changed, onPeek, onGoto, onRunChanged, onManual }: {
+function Feature({ f, data, runId, workspaceId, repos, reloadRepos, models, automatic, changed, onPeek, onGoto, onRunChanged, onManual, onTickets }: {
+  onTickets: () => void;
   f: GapFeature; data: GapOverview; runId: string; workspaceId: string; repos: Repo[] | null; reloadRepos: () => Promise<unknown>; models: ModelInfo[]; automatic: string | null;
   changed: () => Promise<void>; onPeek: (p: { id: string; quote?: string }) => void; onGoto: (n: number) => void; onRunChanged: () => Promise<void>; onManual: () => void;
 }) {
@@ -142,7 +144,7 @@ function Feature({ f, data, runId, workspaceId, repos, reloadRepos, models, auto
       )}
       {f.playwright && <p className={`small ${f.playwright.error ? "warn-text" : ""}`}>{f.playwright.note}{f.playwright.looked_up > 0 && ` Found on a screen: ${f.playwright.seen} of ${f.playwright.looked_up} requirements.`}</p>}
       {f.has_code && res && <Results items={res.items} f={f} runId={runId} reload={async () => { await reload(); await changed(); }} canCheck={canStart}
-        check={(id) => start({ requirements: [id] })} onPeek={onPeek} />}
+        check={(id) => start({ requirements: [id] })} onPeek={onPeek} onTickets={onTickets} />}
     </>
   );
 }
@@ -296,27 +298,42 @@ function Running({ f, busy, stop }: { f: GapFeature; busy: boolean; stop: () => 
 
 type Group = { key: string; title: string; items: GapResult[] };
 
-function Results({ items, f, runId, reload, check, canCheck, onPeek }: { items: GapResult[]; f: GapFeature; runId: string; reload: () => Promise<void>;
+function Results({ items, f, runId, reload, check, canCheck, onPeek, onTickets }: { onTickets: () => void; items: GapResult[]; f: GapFeature; runId: string; reload: () => Promise<void>;
   check: (id: string) => void; canCheck: boolean; onPeek: (p: { id: string; quote?: string }) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const jira = items.some((g) => g.tickets.some((t) => t.tool === "jira"));
+  async function refresh() {
+    setAsking(true);
+    setSaid(null);
+    try { const r = await api.refreshTickets(runId, f.feature_id); await reload(); setSaid(r.found < r.asked ? `${r.asked - r.found} of ${r.asked} tickets could not be read.` : "Up to date."); }
+    catch (e) { setSaid((e as Error).message); } finally { setAsking(false); }
+  }
   const words = (g: GapResult) => g.method === "words" && !g.override;
-  const of = (k: Cls) => items.filter((g) => effective(g) === k && !words(g));
+  const open = items.filter((g) => !g.dismissed);
+  const of = (k: Cls) => open.filter((g) => effective(g) === k && !words(g));
   const groups: Group[] = [
     { key: "partial", title: CLASS_TEXT.partial, items: of("partial") },
     { key: "not_found", title: CLASS_TEXT.not_found, items: of("not_found") },
     { key: "cannot_verify", title: CLASS_TEXT.cannot_verify, items: of("cannot_verify") },
     { key: "implemented", title: CLASS_TEXT.implemented, items: of("implemented") },
-    { key: "words", title: "No matching code, compared by words only", items: items.filter(words) },
+    { key: "words", title: "No matching code, compared by words only", items: open.filter(words) },
     { key: "unchecked", title: CLASS_TEXT.unchecked, items: of("unchecked") },
+    { key: "dismissed", title: "Dismissed, with the reason", items: items.filter((g) => g.dismissed) },
   ].filter((g) => g.items.length);
   return (
     <>
       {f.status !== "none" && <p className="small"><a className="link" href={api.gapReportUrl(runId, f.feature_id)}>Download the report</a></p>}
-      {groups.map((g) => <GroupTable key={g.key} g={g} f={f} runId={runId} reload={reload} check={check} canCheck={canCheck} onPeek={onPeek} />)}
+      {f.actions.gaps + f.actions.dismissed > 0 && f.status !== "none" && (
+        <p className="small">Gaps: {f.actions.gaps}. With a ticket: {f.actions.with_ticket}. Dismissed: {f.actions.dismissed}.
+          {jira && <> <button type="button" className="link" disabled={asking} onClick={refresh}>{asking ? "Asking Jira…" : "Update the ticket status"}</button></>} <span className="muted" role="status">{said}</span></p>
+      )}
+      {groups.map((g) => <GroupTable key={g.key} g={g} f={f} runId={runId} reload={reload} check={check} canCheck={canCheck} onPeek={onPeek} onTickets={onTickets} />)}
     </>
   );
 }
 
-function GroupTable({ g, ...row }: { g: Group; f: GapFeature; runId: string; reload: () => Promise<void>; check: (id: string) => void; canCheck: boolean;
+function GroupTable({ g, ...row }: { g: Group; f: GapFeature; runId: string; reload: () => Promise<void>; check: (id: string) => void; canCheck: boolean; onTickets: () => void;
   onPeek: (p: { id: string; quote?: string }) => void }) {
   const [open, setOpen] = useState(false);
   const [n, setN] = useState(PAGE);
@@ -336,7 +353,7 @@ function GroupTable({ g, ...row }: { g: Group; f: GapFeature; runId: string; rel
   );
 }
 
-function Row({ g, f, runId, reload, check, canCheck, onPeek }: { g: GapResult; f: GapFeature; runId: string; reload: () => Promise<void>;
+function Row({ g, f, runId, reload, check, canCheck, onPeek, onTickets }: { onTickets: () => void; g: GapResult; f: GapFeature; runId: string; reload: () => Promise<void>;
   check: (id: string) => void; canCheck: boolean; onPeek: (p: { id: string; quote?: string }) => void }) {
   const id = g.requirement.replace("REQ:", "");
   const now = effective(g);
@@ -385,6 +402,7 @@ function Row({ g, f, runId, reload, check, canCheck, onPeek }: { g: GapResult; f
           </p>
         )}
         {error && <p className="field__error">{error}</p>}
+        <GapActions g={g} runId={runId} fid={f.feature_id} reload={reload} onSettings={onTickets} />
       </td>
     </tr>
   );

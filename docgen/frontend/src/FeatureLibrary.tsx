@@ -1,3 +1,4 @@
+import { DocsLink } from "./components/DocsLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { ConfirmDialog } from "./components/ConfirmDialog";
@@ -7,6 +8,7 @@ import { SiteVersions } from "./components/SiteVersions";
 import { sortQuarters } from "./components/QuarterPicker";
 import { useLoad } from "./components/useLoad";
 import { WriteDocuments } from "./components/WriteDocuments";
+import { offers } from "./projectMenu";
 import type { MasterFeature, Workspace } from "./types";
 
 type Category = "" | MasterFeature["category"];
@@ -42,7 +44,8 @@ export function FeatureLibrary({ projects, projectId, onProject, generating, sel
   }, [generating, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setQuarter(""); setProblem(null); if (!projectId) setAdding(null); }, [projectId]);
 
-  const features = data?.features ?? [];
+  const here = useMemo(() => new Set(projects.map((p) => p.id)), [projects]);      // without the projects whose menu does not offer this page
+  const features = useMemo(() => (data?.features ?? []).filter((f) => here.has(f.workspace_id)), [data, here]);
   // every quarter of the project, also those without a feature in the list yet
   const quarters = useMemo(() => sortQuarters([...(project ? [project] : projects).flatMap((p) => p.releases), ...features.flatMap((f) => f.releases)]), [project, projects, features]);
   const inQuarter = (r: string) => features.filter((f) => f.releases.includes(r)).length;
@@ -51,7 +54,7 @@ export function FeatureLibrary({ projects, projectId, onProject, generating, sel
   const filtered = !!(category || quarter || q.trim());
   const feature = features.find((f) => f.id === selected) ?? null;
   const ids = useMemo(() => new Set(shown.map((f) => f.id)), [shown]);
-  const rows = (docs.data?.documents ?? []).filter((d) => (feature ? d.master_id === feature.id : !filtered || (d.master_id && ids.has(d.master_id))));
+  const rows = (docs.data?.documents ?? []).filter((d) => here.has(d.workspace_id) && (feature ? d.master_id === feature.id : !filtered || (d.master_id && ids.has(d.master_id))));
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name;
 
   async function createFor(features: string[]) {
@@ -72,7 +75,7 @@ export function FeatureLibrary({ projects, projectId, onProject, generating, sel
             <button type="button" className="primary" onClick={() => setAdding(adding === "jira" ? null : "jira")}>Features from Jira</button>
             <button type="button" className="secondary" onClick={() => setAdding(adding === "list" ? null : "list")}>Add features</button>
             <button type="button" className="secondary" onClick={() => onQuick("")}>Create without Jira</button>
-            <a className="secondary btn-link" href={`#ws-${project.id}/docs`}>Open docs site</a>
+            {offers(project, "docs") && <DocsLink className="secondary btn-link" to={`#ws-${project.id}/docs`}>Open docs site</DocsLink>}
           </div>
         ) : projects.length > 0 && <p className="small muted">Choose a project to add features or create documents.</p>}
       </header>
@@ -119,11 +122,11 @@ export function FeatureLibrary({ projects, projectId, onProject, generating, sel
         </section>
         <section className="master__detail" aria-label={feature?.name ?? "All documents"}>
           {feature
-            ? <FeatureHead key={feature.id} f={feature} shown={rows.filter((d) => d.on_site).map((d) => d.id).join()} others={features.filter((x) => x.workspace_id === feature.workspace_id)} project={projectName(feature.workspace_id)} onRun={onRun} onQuick={onQuick} reload={refresh} onDeleted={async () => { onSelect(null); await refresh(); }} />
+            ? <FeatureHead key={feature.id} menu={projects.find((p) => p.id === feature.workspace_id)} f={feature} shown={rows.filter((d) => d.on_site).map((d) => d.id).join()} others={features.filter((x) => x.workspace_id === feature.workspace_id)} project={projectName(feature.workspace_id)} onRun={onRun} onQuick={onQuick} reload={refresh} onDeleted={async () => { onSelect(null); await refresh(); }} />
             : (
               <div className="master__head">
                 <h2>{quarter ? `Documents for ${quarter}` : "All documents"}</h2>
-                {project && filtered && shown.length > 0 && shown.length <= 200 && (
+                {project && offers(project, "pipeline") && filtered && shown.length > 0 && shown.length <= 200 && (
                   <div className="row-actions"><button type="button" className="secondary" disabled={busy} onClick={() => createFor(shown.map((f) => f.id))}>
                     {busy ? "Starting…" : `Create documents for ${shown.length === 1 ? "this feature" : `these ${shown.length} features`}`}</button>
                     <span className="small muted">You choose the documents in the next step.</span></div>
@@ -219,8 +222,8 @@ function isBelow(all: MasterFeature[], id: string | null, top: string): boolean 
   return !!id && (id === top || isBelow(all, all.find((x) => x.id === id)?.parent_id ?? null, top));
 }
 
-function FeatureHead({ f, shown, others, project, onRun, onQuick, reload, onDeleted }: {
-  f: MasterFeature; /** Its versions in the docs site; changes when another one is chosen. */ shown: string; /** Every feature of its project. */ others: MasterFeature[]; project?: string; onRun: (wsId: string, runId: string, step?: number) => Promise<void>;
+function FeatureHead({ f, menu, shown, others, project, onRun, onQuick, reload, onDeleted }: {
+  f: MasterFeature; /** Its project. */ menu?: Workspace; /** Its versions in the docs site; changes when another one is chosen. */ shown: string; /** Every feature of its project. */ others: MasterFeature[]; project?: string; onRun: (wsId: string, runId: string, step?: number) => Promise<void>;
   onQuick: (name: string, runId?: string, projectId?: string) => void; reload: () => Promise<void>; onDeleted: () => Promise<void>;
 }) {
   const [creating, setCreating] = useState(false);
@@ -245,11 +248,11 @@ function FeatureHead({ f, shown, others, project, onRun, onQuick, reload, onDele
       <p className="muted small">{f.category === "other" ? "Others" : "Product feature"}{f.jira_key ? `, ${f.jira_key}` : f.jira_issues.length ? `, ${f.jira_issues.length} Jira issues` : ""}{f.releases.length ? `, ${f.releases.join(", ")}` : ""}{project ? `, in ${project}` : ""}. {f.documents ? `${f.documents} document${f.documents === 1 ? "" : "s"}, ${f.versions} version${f.versions === 1 ? "" : "s"}.` : ""}</p>
       <div className="row-actions">
         {f.category === "other" && <button type="button" className="primary" onClick={() => onQuick(f.name, undefined, f.workspace_id)}>Create new documents</button>}
-        {!creating && <button type="button" className={f.category === "other" ? "link" : "primary"} onClick={() => setCreating(true)}>
+        {!creating && offers(menu, "pipeline") && <button type="button" className={f.category === "other" ? "link" : "primary"} onClick={() => setCreating(true)}>
           {f.category === "other" ? "Use the full pipeline instead" : "Create a new set of documents"}</button>}
         {name === null && !f.jira_key && <button type="button" className="link" onClick={() => setName(f.name)}>Rename</button>}
         {f.versions === 0 && f.runs === 0 && <button type="button" className="link bad" onClick={() => setRemoving(true)}>Remove from the list</button>}
-        {shown && <a href={`#ws-${f.workspace_id}/docs/${f.id}`}>Open in the docs site</a>}
+        {shown && offers(menu, "docs") && <DocsLink to={`#ws-${f.workspace_id}/docs/${f.id}`}>Open in the docs site</DocsLink>}
       </div>
       <label className="inline-field feature-parent">Shown in the docs site under
         <select value={f.parent_id ?? ""} disabled={busy} onChange={(e) => { const p = e.target.value || null; void act(async () => { await api.setParent(f.id, p); await reload(); }); }}>

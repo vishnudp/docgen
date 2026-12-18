@@ -38,7 +38,7 @@ export function SiteVersions({ projectId, featureId, version, onChanged }: {
   const feature = (f: SiteVersionsFeature) => <FeatureVersions key={f.id} f={f} project={state.mode} off={off} onPut={(m, d) => put(f, m, d)} />;
   const note = (
     <>
-      {!state.may_change && <p className="small muted">Only a documentation lead or an administrator can change this.</p>}
+      {!state.may_change && <p className="small muted">Your role in this project does not allow changing this.</p>}
       {problem && <p className="field__error" role="alert">{problem}</p>}
       <p className="small muted" role="status">{saved ? "Saved. The docs site shows it now." : ""}</p>
     </>

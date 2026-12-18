@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ImportEntry } from "../types";
+import { ReadFrom } from "./ReadFrom";
 
 type Filter = "all" | "ready" | "needs_review" | "not_a_feature" | "excluded";
 
@@ -16,11 +17,13 @@ interface Props {
   entries: ImportEntry[];
   /** When given, rows get include checkboxes. */
   onToggle?: (ids: string[], included: boolean) => void;
+  /** When given, each row says where its documents come from. */
+  readFrom?: { tools: string; onChange: (ids: string[], filesOnly: boolean) => void };
   busy?: boolean;
   limit?: number;
 }
 
-export function EntriesTable({ entries, onToggle, busy, limit = 400 }: Props) {
+export function EntriesTable({ entries, onToggle, readFrom, busy, limit = 400 }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
 
@@ -78,6 +81,7 @@ export function EntriesTable({ entries, onToggle, busy, limit = 400 }: Props) {
               )}
               <th>Feature</th>
               <th>Jira key</th>
+              {readFrom && <th>Documents</th>}
               <th>Found as</th>
               <th>Line</th>
               <th>Status</th>
@@ -102,13 +106,14 @@ export function EntriesTable({ entries, onToggle, busy, limit = 400 }: Props) {
                 <td>
                   {e.jira_key ? (e.url ? <a href={e.url} target="_blank" rel="noreferrer">{e.jira_key}</a> : e.jira_key) : "–"}
                 </td>
+                {readFrom && <td className="col-read">{e.status !== "not_a_feature" && e.id && <ReadFrom label={e.name ?? e.jira_key ?? ""} filesOnly={!!e.files_only} tools={readFrom.tools} busy={!!busy} onChange={(v) => readFrom.onChange([e.id!], v)} />}</td>}
                 <td>{KIND_TEXT[e.kind]}{e.sources.includes("browse") ? ", from Jira" : ""}</td>
                 <td>{e.lines.length ? e.lines.join(", ") : "–"}</td>
                 <td><span className={`status status--${e.status}`}>{STATUS_TEXT[e.status]}</span></td>
               </tr>
             ))}
             {shown.length === 0 && (
-              <tr><td colSpan={onToggle ? 6 : 5} className="muted">Nothing matches this filter.</td></tr>
+              <tr><td colSpan={5 + (onToggle ? 1 : 0) + (readFrom ? 1 : 0)} className="muted">Nothing matches this filter.</td></tr>
             )}
           </tbody>
         </table>

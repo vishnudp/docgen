@@ -17,7 +17,7 @@ from app.pipeline.proceed import CannotProceed, can_proceed, finish_without_publ
 from app.pipeline.stages import STAGE_BY_NO
 from app.pipeline.validators import VALIDATORS
 from app.domain.baselines import fingerprint, requirement_snapshot
-from app.roles import EDIT_ROLES, require
+from app.roles import GATE, STANDARD, project_id, require, titles
 
 router = APIRouter(prefix="/api/runs/{run_id}", tags=["workflow"])
 
@@ -43,7 +43,7 @@ def confirm(run_id: str, stage_no: int, db: Session = Depends(get_db), actor: st
     d = STAGE_BY_NO.get(stage_no)
     if d is None or d.mode != "input" or stage_no == 2:
         raise HTTPException(422, "This step is not confirmed by hand.")
-    require(db, run_id, actor, EDIT_ROLES, f"confirm step {stage_no}")
+    require(db, run_id, actor, "work", f"confirm step {stage_no}")
     v = VALIDATORS.get(stage_no)
     problems = v(db, run_id) if v else []
     if problems:
@@ -60,7 +60,7 @@ def confirm(run_id: str, stage_no: int, db: Session = Depends(get_db), actor: st
 def continue_anyway(run_id: str, stage_no: int, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """Finish a step although something is missing. What was decided is recorded and returned."""
     _run(db, run_id)
-    require(db, run_id, actor, EDIT_ROLES, f"continue with step {stage_no}")
+    require(db, run_id, actor, "work", f"continue with step {stage_no}")
     try:
         done = proceed(db, run_id, stage_no, actor)
     except CannotProceed as e:
@@ -75,7 +75,7 @@ def continue_anyway(run_id: str, stage_no: int, db: Session = Depends(get_db), a
 async def skip_publishing(run_id: str, db: Session = Depends(get_db), actor: str = Depends(get_actor), c: Container = Depends(get_container)):
     """Pass over the preview and the pull request, and write the completion report."""
     ws_id = _run(db, run_id).workspace_id
-    require(db, run_id, actor, EDIT_ROLES, "finish without publishing")
+    require(db, run_id, actor, "work", "finish without publishing")
     try:
         finish_without_publishing(db, run_id, actor)
         db.flush()
@@ -138,7 +138,7 @@ async def decide(run_id: str, stage_no: int, body: DecisionIn, db: Session = Dep
     d = STAGE_BY_NO.get(stage_no)
     if d is None or d.mode != "gate":
         raise HTTPException(422, "This step is not an approval gate.")
-    roles = require(db, run_id, actor, set(d.gate_roles), f"decide {d.title}")
+    roles = require(db, run_id, actor, GATE[stage_no], f"decide {d.title}")
     try:
         st = engine.require_status(db, run_id, stage_no, "awaiting_review")
     except engine.EngineError as e:
@@ -173,7 +173,7 @@ async def decide(run_id: str, stage_no: int, body: DecisionIn, db: Session = Dep
             raise HTTPException(422, f"Choose a step between 3 and {stage_no - 1} to return to.")
     baseline.decided_by, baseline.decided_at = actor, engine.utcnow()
     db.add(Approval(run_id=run_id, stage_no=stage_no, baseline_id=baseline.id, decision=body.decision, actor=actor,
-                    roles=roles, comment=body.comment.strip(), return_to=target))
+                    roles=[r if r in STANDARD else t for r, t in zip(roles, titles(db, project_id(db, run_id), roles))], comment=body.comment.strip(), return_to=target))
     engine.audit(db, f"gate.{body.decision}", run_id=run_id, actor=actor, stage_no=stage_no,
                  baseline_id=baseline.id, fingerprint=baseline.fingerprint, return_to=target, accepted_problems=body.accept_problems)
     publish = body.decision == "approve" and stage_no == 17

@@ -33,13 +33,17 @@ def expectations(feature, sources: list, repos: list, postman: list, acks: dict[
         add("jira_issue", "Feature's Jira issue", True, found,
             f"{feature.jira_key} is included." if found else f"{feature.jira_key} could not be read or is excluded.",
             "Check Jira access, or include the issue again.")
-    stories = [s for s in live if s.category == "jira_issue" and s.doc_type in ("story", "linked")]
-    add("user_stories", "User stories and linked issues", False, bool(stories),
-        f"{len(stories)} included." if stories else "None found.", "Optional. Add issue links if stories exist.")
+    if not feature.files_only:
+        stories = [s for s in live if s.category == "jira_issue" and s.doc_type in ("story", "linked")]
+        add("user_stories", "User stories and linked issues", False, bool(stories),
+            f"{len(stories)} included." if stories else "None found.", "Optional. Add issue links if stories exist.")
     reqs = [s for s in live if s.doc_type in REQ_DOC_TYPES]
     unread = [s for s in sources if s.doc_type in REQ_DOC_TYPES and s.status != "available"]
     docs = [s for s in live if s.category != "jira_issue"]
-    if topic:   # a platform topic is described by design and operations documents, not by a PRD
+    if feature.files_only:      # the person chose the files, so any kind of document will do
+        add("requirements_doc", "Uploaded document", True, bool(docs), f"{len(docs)} included." if docs else "No file was uploaded for this feature yet.",
+            "Upload files below. Or continue without one and say why.")
+    elif topic:   # a platform topic is described by design and operations documents, not by a PRD
         add("requirements_doc", "Source document", True, bool(docs),
             f"{len(docs)} included." if docs else "No page or file describes this topic yet.",
             "Add Confluence links or upload files below. Or continue without one and say why.")

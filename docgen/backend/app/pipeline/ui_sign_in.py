@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.domain.portals import Portal
-from app.domain.swagger import _allowed
+from app.domain.swagger import check_address
 from app.domain.ui_check import SIGN_IN, clean
 from app.tools.playwright_mcp import Browser, BrowserError
 
@@ -113,7 +113,7 @@ class SignIns:
         if len(self.open) >= MOST:
             raise ValueError("Other people are signing in to a portal right now. Try again in a few minutes.")
         private = {h.strip().lower() for h in settings.playwright_private_hosts.split(",") if h.strip()}
-        await _allowed(portal.url, private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
+        await check_address(portal.url, private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
         b = Browser(settings, window=window)
         await b.__aenter__()
         o = Open(secrets.token_urlsafe(18), ws_id, portal, role, actor, b, window, private)
@@ -154,7 +154,7 @@ class SignIns:
     async def _host(self, o: Open, url: str) -> None:
         u = urlsplit(url)
         if u.scheme in ("http", "https") and u.hostname not in o.hosts:
-            await _allowed(f"{u.scheme}://{u.netloc.rpartition('@')[2]}", o.private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
+            await check_address(f"{u.scheme}://{u.netloc.rpartition('@')[2]}", o.private, "PLAYWRIGHT_PRIVATE_HOSTS", "")
             o.hosts.add(u.hostname)
 
     def view(self, o: Open) -> dict:

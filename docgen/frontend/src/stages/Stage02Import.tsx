@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { EntriesTable } from "../components/EntriesTable";
 import { FeatureChecklist } from "../components/FeatureChecklist";
+import { ReadFromAll, toolsOf } from "../components/ReadFrom";
 import { ProgressPanel } from "../components/ProgressPanel";
 import { Waiting } from "../components/StageShell";
 import { clearDraft, hasDraft, useDraft } from "../draft";
@@ -112,6 +113,8 @@ function ImportForm({ runId, workspace, allReleases, onWorkspaceChanged, stage, 
   const [text, setText] = useDraft(draft, "text", "");
   const [splitCommas, setSplitCommas] = useDraft(draft, "splitCommas", true);
   const [picks, setPicks] = useDraft<BrowseItem[]>(draft, "picks", []);
+  const [filesOnly, setFilesOnly] = useDraft(draft, "filesOnly", false);
+  const tools = toolsOf(workspace.enabled_integrations);
   const jiraOn = workspace.enabled_integrations.includes("jira");
   const [saved, setSaved] = useState<ImportBatchSummary[]>([]);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -137,6 +140,7 @@ function ImportForm({ runId, workspace, allReleases, onWorkspaceChanged, stage, 
     setText(b.raw_text);
     setPicks(b.browse_items);
     setSplitCommas(b.options.split_commas ?? true);
+    setFilesOnly(b.options.files_only ?? false);
   }
 
   // Live preview, debounced; stale requests are cancelled.
@@ -174,7 +178,7 @@ function ImportForm({ runId, workspace, allReleases, onWorkspaceChanged, stage, 
     if (!preview || preview.stats.features === 0) return setSaveError("Add at least one feature name, Jira key or Jira link.");
     setSaving(true);
     try {
-      await api.createImport(runId, { name: name.trim(), text, browse_items: picks, split_commas: splitCommas });
+      await api.createImport(runId, { name: name.trim(), text, browse_items: picks, split_commas: splitCommas, files_only: filesOnly });
       clearDraft(draft);
       await onChanged();
     } catch (e) {
@@ -279,6 +283,13 @@ function ImportForm({ runId, workspace, allReleases, onWorkspaceChanged, stage, 
 
       {preview && preview.entries.length > 0 && <EntriesTable entries={preview.entries} limit={200} />}
 
+      <fieldset className="read-choice">
+        <legend>Where do the documents of these features come from?</legend>
+        <label className="check"><input type="radio" name="read-from" checked={!filesOnly} onChange={() => setFilesOnly(false)} /><span>{tools || "Jira and Confluence"}{!tools && <span className="muted small"> (switched off in the project settings)</span>}</span></label>
+        <label className="check"><input type="radio" name="read-from" checked={filesOnly} onChange={() => setFilesOnly(true)} /><span>Files that you upload, for all features <span className="muted small">Jira and Confluence are not read</span></span></label>
+        <p className="small muted">Different for some features? Save first, then choose for each one in the list. A feature that used files only before starts that way again. You upload the files in step 3.</p>
+      </fieldset>
+
       {saveError && <div className="notice notice--error" role="alert">{saveError}</div>}
       <div className="actions">
         <button type="button" className="primary" onClick={save} disabled={saving || !preview || preview.stats.features === 0}>
@@ -375,7 +386,7 @@ function JiraPicker({ runId, releases, picks, setPicks }: {
 
 /* ================================================================ results */
 
-function Results({ runId, stage, events, onChanged, onContinue }: Props) {
+function Results({ runId, workspace, stage, events, onChanged, onContinue }: Props) {
   const batchId = stage?.output?.batch_id as string | undefined;
   const [batch, setBatch] = useState<ImportBatch | null>(null);
   const [busy, setBusy] = useState(false);
@@ -400,6 +411,21 @@ function Results({ runId, stage, events, onChanged, onContinue }: Props) {
     }
   }
 
+  async function readFrom(ids: string[], filesOnly: boolean) {
+    if (!batch || !ids.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setEntriesFilesOnly(batch.id, ids, filesOnly);
+      const set = new Set(ids);
+      setBatch({ ...batch, entries: batch.entries.map((e) => (e.id && set.has(e.id) ? { ...e, files_only: filesOnly } : e)) });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function edit() {
     setBusy(true);
     try {
@@ -411,6 +437,8 @@ function Results({ runId, stage, events, onChanged, onContinue }: Props) {
     }
   }
 
+  const tools = toolsOf(workspace.enabled_integrations);
+  const real = batch?.entries.filter((e) => e.id && e.status !== "not_a_feature") ?? [];
   const included = batch?.entries.filter((e) => e.included).length ?? 0;
 
   return (
@@ -426,7 +454,8 @@ function Results({ runId, stage, events, onChanged, onContinue }: Props) {
       {batch && (
         <>
           <p className="muted small">Untick anything you do not want in this run. Excluded features stay in the saved import.</p>
-          <EntriesTable entries={batch.entries} onToggle={toggle} busy={busy} />
+          <ReadFromAll total={real.length} files={real.filter((e) => e.files_only).length} tools={tools} busy={busy} onAll={(v) => readFrom(real.map((e) => e.id!), v)} />
+          <EntriesTable entries={batch.entries} onToggle={toggle} readFrom={{ tools, onChange: readFrom }} busy={busy} />
         </>
       )}
       <div className="actions">

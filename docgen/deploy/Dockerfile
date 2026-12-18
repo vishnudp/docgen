@@ -17,9 +17,18 @@ ARG WITH_ROVO=false
 RUN if [ "$WITH_ROVO" = true ]; then \
       curl -fsSL "https://acli.atlassian.com/linux/latest/acli_linux_$(dpkg --print-architecture)/acli" -o /usr/local/bin/acli && chmod 755 /usr/local/bin/acli; fi
 WORKDIR /app/backend
-COPY backend/requirements.txt ./
+COPY backend/requirements.txt backend/requirements-ocr.txt backend/requirements-postgres.txt ./
 RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
+# Reading scanned PDF files and images. --build-arg WITH_OCR=false leaves it out (about 500 MB less)
+ARG WITH_OCR=true
+RUN if [ "$WITH_OCR" = true ]; then /venv/bin/pip install --no-cache-dir -r requirements-ocr.txt; fi
+# PostgreSQL instead of SQLite: --build-arg WITH_POSTGRES=true
+ARG WITH_POSTGRES=false
+RUN if [ "$WITH_POSTGRES" = true ]; then /venv/bin/pip install --no-cache-dir -r requirements-postgres.txt; fi
 COPY backend/ ./
+# the languages are part of the image, so the server needs no internet for them
+ENV OCR_MODELS_DIR=/app/ocr-models OCR_LANGUAGES=en,hi
+RUN if [ "$WITH_OCR" = true ]; then mkdir -p /app/ocr-models && /venv/bin/python -m app.ocr_setup; fi
 COPY playwright/package.json playwright/package-lock.json /app/playwright/
 RUN cd /app/playwright && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund
 COPY --from=web /src/dist /app/frontend/dist
@@ -30,7 +39,7 @@ ENV PATH=/venv/bin:$PATH HOME=/data PYTHONUNBUFFERED=1 AUTH_MODE=password \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
     DATABASE_URL=sqlite:////data/docgen.db CACHE_PATH=/data/cache.db STORAGE_DIR=/data/storage PUBLIC_SITE_DIR=/public \
     FRONTEND_DIR=/app/frontend/dist MERMAID_PUPPETEER_CONFIG=/app/puppeteer.json \
-    PLAYWRIGHT_NO_SANDBOX=true PLAYWRIGHT_SIGN_INS=/data/playwright-sign-ins
+    PLAYWRIGHT_NO_SANDBOX=true PLAYWRIGHT_SIGN_INS=/data/playwright-sign-ins SECRETS_KEY_FILE=/data/secrets.key
 USER node
 VOLUME ["/data", "/public"]
 EXPOSE 8000

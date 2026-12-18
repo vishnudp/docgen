@@ -32,7 +32,6 @@ class StageDef(BaseModel):
     # auto: runs and completes. input: runs, then waits for the user to confirm. gate: waits for a decision.
     mode: str = "auto"
     start_label: str = "Run this step"
-    gate_roles: list[str] = []
     request_changes_to: int | None = None
     reject_to: int | None = None
 
@@ -61,6 +60,7 @@ _RAW = [
 
 IMPLEMENTED = set(range(1, 20))
 
+# The standard roles. What each may do, and who decides at a gate: app/roles.py
 ROLES = ["admin", "documentation_lead", "technical_reviewer", "product_reviewer", "read_only"]
 
 _EXTRA: dict[int, dict] = {
@@ -69,23 +69,17 @@ _EXTRA: dict[int, dict] = {
     4: {"mode": "input", "start_label": "Check existing documentation"},
     5: {"mode": "input", "start_label": "Prepare document choices"},
     6: {"mode": "input", "start_label": "Discover sources"},
-    7: {"mode": "gate", "start_label": "Prepare the source baseline for review",
-        "gate_roles": ["admin", "documentation_lead"], "request_changes_to": 6, "reject_to": 3},
+    7: {"mode": "gate", "start_label": "Prepare the source baseline for review", "request_changes_to": 6, "reject_to": 3},
     8: {"start_label": "Extract and normalize sources"},
     9: {"start_label": "Consolidate requirements"},
-    10: {"mode": "gate", "start_label": "Prepare the requirement baseline for review",
-         "gate_roles": ["admin", "documentation_lead", "product_reviewer"], "request_changes_to": 9, "reject_to": 8},
+    10: {"mode": "gate", "start_label": "Prepare the requirement baseline for review", "request_changes_to": 9, "reject_to": 8},
     11: {"start_label": "Analyse code and APIs"},
-    12: {"mode": "gate", "start_label": "Prepare the analysis for review",
-         "gate_roles": ["admin", "documentation_lead", "technical_reviewer"], "request_changes_to": 6, "reject_to": 3},
+    12: {"mode": "gate", "start_label": "Prepare the analysis for review", "request_changes_to": 6, "reject_to": 3},
     13: {"start_label": "Generate documents"},
     14: {"start_label": "Validate the documents"},
-    15: {"mode": "gate", "start_label": "Prepare the documents for review",
-         "gate_roles": ["admin", "documentation_lead", "technical_reviewer", "product_reviewer"],
-         "request_changes_to": 13, "reject_to": 11},
+    15: {"mode": "gate", "start_label": "Prepare the documents for review", "request_changes_to": 13, "reject_to": 11},
     16: {"start_label": "Build the publication preview"},
-    17: {"mode": "gate", "start_label": "Prepare the pull request",
-         "gate_roles": ["admin", "documentation_lead"], "request_changes_to": 15, "reject_to": 13},
+    17: {"mode": "gate", "start_label": "Prepare the pull request", "request_changes_to": 15, "reject_to": 13},
     18: {"start_label": "Write the completion report"},
     19: {"mode": "input", "start_label": "Check sources for changes"},
 }

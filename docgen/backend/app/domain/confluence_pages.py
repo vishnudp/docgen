@@ -140,7 +140,7 @@ def _code(error: str | None) -> int:
 def _why(error: str | None, doing: str) -> str:
     e, code = error or "", _code(error)
     if code == 401:
-        return f"Confluence refused the account of this app while {doing}. Check CONFLUENCE_EMAIL and CONFLUENCE_API_TOKEN."
+        return f"Confluence refused the account of this app while {doing}. Check the email and the token of Confluence under Organisation, Connections."
     if code == 403:
         return f"The Confluence account of this app has no permission for {doing}. Ask an administrator of the space to allow it to add pages and attachments."
     if code == 404:

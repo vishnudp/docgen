@@ -5,6 +5,7 @@ import { cleanPolicy, ModelPolicy, NEW_POLICY, policySummary } from "../componen
 import { ProgressPanel } from "../components/ProgressPanel";
 import { QuarterPicker } from "../components/QuarterPicker";
 import { clearDraft, useDraft } from "../draft";
+import { useMe } from "../me";
 import type {
   IntegrationInfo, LLMPolicy, ModelInfo, StageDef, StageEvent, StageRun, Workspace,
 } from "../types";
@@ -34,15 +35,16 @@ export function Stage01Workspace(props: Props) {
 
 /* ---------------------------------------------------------------- form */
 
-const DRAFT = "new-workspace";
-
 function CreateForm({ def, releases, onCreated }: Props) {
+  const { me } = useMe();
+  const DRAFT = `new-workspace.${me.organisation?.id ?? ""}`;      // what was typed for one organisation is not shown in another
+  const first = me.organisation?.id === "default";
   const [name, setName] = useDraft(DRAFT, "name", "");
-  const [platform, setPlatform] = useDraft(DRAFT, "platform", "iGOT Karmayogi");
+  const [platform, setPlatform] = useDraft(DRAFT, "platform", first ? "iGOT Karmayogi" : me.organisation?.name ?? "");
   const [description, setDescription] = useDraft(DRAFT, "description", "");
   const [quarters, setQuarters] = useDraft<string[]>(DRAFT, "quarter-options", releases);
   const [picked, setPicked] = useDraft<string[]>(DRAFT, "quarters-picked", releases);
-  const [docsUrl, setDocsUrl] = useDraft(DRAFT, "docsUrl", "https://kb-igot.github.io/igot-docs/");
+  const [docsUrl, setDocsUrl] = useDraft(DRAFT, "docsUrl", first ? "https://kb-igot.github.io/igot-docs/" : "");
   const [integrations, setIntegrations] = useState<IntegrationInfo[]>([]);
   const [enabled, setEnabled] = useDraft<string[]>(DRAFT, "enabled", ["jira", "confluence", "github", "postman"]);
   const [policy, setPolicy] = useDraft<LLMPolicy>(DRAFT, "policy", NEW_POLICY);
@@ -63,7 +65,7 @@ function CreateForm({ def, releases, onCreated }: Props) {
     if (name.trim().length < 3) e.name = "Enter a project name of at least 3 characters.";
     if (!platform.trim()) e.platform = "Enter the product or platform name.";
     if (picked.length === 0) e.releases = "Select at least one release.";
-    if (!/^https?:\/\/\S+$/.test(docsUrl.trim())) e.docsUrl = "Enter the documentation site URL, starting with https://";
+    if (docsUrl.trim() && !/^https?:\/\/\S+$/.test(docsUrl.trim())) e.docsUrl = "Start the address with https://, or leave it empty.";
     if (!usable) e.models = "No model is allowed by this policy. Allow online models or configure a local one.";
     return e;
   }
@@ -109,7 +111,7 @@ function CreateForm({ def, releases, onCreated }: Props) {
           <legend>Project</legend>
           <Field label="Project name" error={errors.name} htmlFor="ws-name">
             <input id="ws-name" value={name} onChange={(e) => { setName(e.target.value); setErrors((x) => ({ ...x, name: "" })); }}
-              placeholder="iGOT feature documentation, Q1 to Q14" />
+              placeholder="Feature documentation, Q1 to Q14" />
           </Field>
           <Field label="Product or platform" error={errors.platform} htmlFor="ws-platform">
             <input id="ws-platform" value={platform} onChange={(e) => { setPlatform(e.target.value); setErrors((x) => ({ ...x, platform: "" })); }} />
@@ -129,14 +131,14 @@ function CreateForm({ def, releases, onCreated }: Props) {
         <fieldset>
           <legend>Publishing target</legend>
           <Field label="Documentation site URL" error={errors.docsUrl} htmlFor="ws-docs"
-            hint="Approved documents are published here in step 17. This app never writes to it directly.">
+            hint="Optional. Approved documents are published here in step 17. This app never writes to it directly.">
             <input id="ws-docs" value={docsUrl} onChange={(e) => { setDocsUrl(e.target.value); setErrors((x) => ({ ...x, docsUrl: "" })); }} />
           </Field>
         </fieldset>
 
         <fieldset>
           <legend>Sources to connect</legend>
-          <p className="muted small">Credentials are read from the server environment, never entered here.</p>
+          <p className="muted small">Their addresses and tokens are set under <a href="#organisation/connections">Organisation, Connections</a>.</p>
           <div className="checks">
             {Object.keys(INTEGRATION_LABELS).map((n) => (
               <label key={n} className="check">
@@ -210,8 +212,8 @@ function Readiness({ workspace, releases, stage, events, onStart, onContinue, on
         <p className="panel__step">Step 1 of 19</p>
         <h1>{workspace.name}</h1>
         <p className="lede">
-          {workspace.platform}. Releases {workspace.releases.join(", ")}. Publishes to{" "}
-          <a href={workspace.docs_site_url} target="_blank" rel="noreferrer">{workspace.docs_site_url}</a>.
+          {workspace.platform}. Releases {workspace.releases.join(", ")}.{workspace.docs_site_url && <> Publishes to{" "}
+          <a href={workspace.docs_site_url} target="_blank" rel="noreferrer">{workspace.docs_site_url}</a>.</>}
         </p>
       </header>
 

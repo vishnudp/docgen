@@ -9,7 +9,11 @@ backend/app
 ├── main.py            creates the app, background loops, static files
 ├── config.py          settings from backend/.env
 ├── container.py       builds the shared services once per process
-├── auth.py, roles.py  who asks, and what they may do
+├── auth.py, roles.py  who asks, in which organisation, and what they may do
+├── tenancy.py         organisations: their services, connections and limits
+├── secret_box.py      encrypts the tokens they enter
+├── sso.py             rules for company sign-in, not used yet
+├── check_access.py, ocr_setup.py, create_admin.py, copy_database.py   commands for administrators
 ├── models.py, db.py, migrate.py
 ├── api/               endpoints: check, call the domain, start a job
 ├── pipeline/
@@ -19,15 +23,17 @@ backend/app
 │   ├── jobs.py        background tasks of this process
 │   ├── turns.py       whose request goes to the model next
 │   ├── handlers/      one file for each step
+│   ├── scans.py       scanned pages in step 8 (rules in domain/ocr.py)
 │   ├── gap_check.py, gap_sdd.py
 │   └── ui_run.py, ui_manual.py, ui_sign_in.py
 ├── domain/            rules without web and job code
 ├── prompts/           templates, guard, runner
-├── llm/               routes, providers, prices, counting
+├── llm/               routes, providers, prices, counting, models added in the app
 ├── tools/             Jira, Confluence, GitHub, Postman, Playwright, stand-ins
 └── workers.py, cache.py, security.py, scheduler.py, langfuse.py
 frontend/src
-├── App.tsx            menu and pages by the part of the address after #
+├── App.tsx            pages by the part of the address after #, menu of each level
+├── projectMenu.ts     items of a project's menu
 ├── stages/            one screen for each step
 ├── components/, guide/
 ├── api.ts, types.ts   all requests and their types
@@ -88,7 +94,8 @@ classDiagram
   LLMRouter --> LLMProvider
 ```
 
-- `container_for(container, project)` returns the same services with the settings of one project. Always use it for work on a project.
+- `container_of(container, organisation)` in `tenancy.py` returns the services of one organisation: its connections, cache, models, limits and turns. They are kept until `Tenant.revision` changes.
+- `container_for(container, project)` returns those with the settings of one project. Always use it for work on a project. Endpoints get the services of the caller's organisation from `get_container`. **Never take the services of the app directly,** or an organisation would use the connections of the server.
 - `agent` (`agent/runner.py`) lets a model choose reading tools. It is built and tested, but **no step uses it today**.
 
 ## 2. The engine
@@ -139,7 +146,7 @@ sequenceDiagram
   participant D as Database
   participant E as engine.py
   P->>A: POST gates/10/decision
-  A->>R: require one of the roles of the gate
+  A->>R: require the permission of the gate
   R-->>A: roles, or 403
   A->>D: load the draft baseline
   Note over A,D: 409 if it is no longer current
@@ -226,13 +233,25 @@ sequenceDiagram
   R-->>H: GuardedResult, or GuardFailure
 ```
 
+### 3.0 Files instead of Jira
+
+`files_only` is kept on `import_entries` (step 2), `features` (the run) and `master_features` (for later runs). `domain/files_only.py` changes it in all three. While it is set, step 3 looks nothing up, step 6 searches neither Jira nor Confluence, and the run's feature has no Jira key. Its master feature keeps the key, so document versions go on counting and Jira can be switched on again. Uploaded files move with the feature when step 3 runs again, and are copied into its next run.
+
 ### 3.1 Choosing a model
 
 1. A model chosen for this run of the step counts first. If it is not allowed, the step fails with the reason.
 2. Then the choice of the project: for the document type, for the task, or for every task, the most exact one first.
-3. Then the chain of the route in `llm/llm_config.yaml`.
+3. Then the chain of the route in `llm/llm_config.yaml`, followed by the models that were added in the app.
 4. Models are left out when they are not set up, or when they are online and the project, its data class or the installation does not allow that.
 5. **When the project chose a local model for a task, online models are removed from the chain.** A failure then never sends text outside.
+
+**Models added in the app** (`llm/added.py`, table `added_models`). A row without `tenant_id` belongs to the platform and counts only for organisations whose `tenants.models` names it. A row with `tenant_id` belongs to that organisation alone and needs no release. `merged` puts them behind the file when the services of an organisation are made; each change raises `tenants.revision`, so they are made again.
+
+| Kind | Runs | Who adds it | Checked before it is saved |
+|---|---|---|---|
+| `ollama` | On this server | Platform | It is installed and can write. It is not loaded |
+| `own` | A server in the network, with the interface of OpenAI | Platform | No address of the host is on the internet, because the model counts as local; one short question |
+| `openai`, `anthropic` | Online | Platform or organisation | https, a key, one short question. For an organisation the address must be on the internet |
 
 ### 3.2 What the guard checks
 
@@ -303,6 +322,37 @@ sequenceDiagram
 
 Each result keeps a fingerprint of the requirement and of the code it was compared with. A later analysis asks again only for what changed. A result that a person changed shows the reason.
 
+### 4.1 Tickets and dismissed results
+
+```mermaid
+sequenceDiagram
+  actor P as Person
+  participant A as api/gap_actions.py
+  participant D as Database
+  participant J as Jira or the other tool
+  P->>A: Create ticket
+  A-->>P: proposal (domain/tickets.py), nothing is sent
+  A->>J: search for similar open tickets, reading only
+  J-->>P: link one instead?
+  P->>A: confirmed text
+  A->>D: reserve the place, so it is not sent twice
+  A->>J: create
+  alt created
+    J-->>A: number
+    A->>D: number, title, status, who and when
+  else refused
+    A->>D: remove the reservation
+    A-->>P: the reason Jira gave
+  else no clear answer
+    A->>D: remove the reservation
+    A-->>P: look there first, do not send it again
+  end
+```
+
+`gap_actions` belongs to the feature of the project (`feature_key`) and to the wording of the requirement (`text_key`), not to a run. `tickets.attach` adds what was done to every result, in each run. Another wording with at least 60 % of the words in common gives a hint only (`earlier`). A dismissed result keeps its classification, but is not counted and not sent to the model again.
+
+Writing needs `allow_write`, which only `api/gap_actions.py` passes. No job, step or model calls it.
+
 ## 5. Playwright
 
 ### 5.1 Signing in to a portal
@@ -360,15 +410,43 @@ flowchart TB
   S -->|"No"| E2["401, except for health and sign-in"]
   S -->|"Yes"| P{"About a project?"}
   U --> P
-  P -->|"Yes, but not a member"| E3["404"]
+  P -->|"Of another organisation,<br/>or not a member"| E3["404"]
   P -->|"Yes, as a reader"| R{"Address for readers,<br/>and GET?"}
   R -->|"No"| E4["403"]
   R -->|"Yes"| OK["Endpoint"]
-  P -->|"Yes, with a working role"| Q["Endpoint checks the role<br/>for this action with require"]
+  P -->|"Yes, with a working role"| Q["Endpoint checks the permission<br/>for this action with require"]
   P -->|"No"| OK
 ```
 
 The 404 and the limits for readers apply with `AUTH_MODE=password`. The project is found from `ws_id`, `workspace_id`, `project_id`, `run_id`, `mid`, `feature_id` or `batch_id` in the address. **Use one of these names in a new endpoint,** or it is not linked to a project.
+
+**Organisations.** `standing()` in `auth.py` finds the organisation of a request: the one chosen at the top of the screen (`sign_ins.tenant_id`), if the person still belongs to it. A project of another one is 404 for everybody, also for an administrator of the platform. When the path and the query name two different projects, the request is refused. A paused organisation gets 403. `tests/test_tenants.py` tries every address of a project as an outsider, so a new endpoint is checked too.
+
+| Right | Stored in | Covers |
+|---|---|---|
+| Administrator of the platform | `accounts.is_platform_admin` | `/platform`: organisations, limits, models. No project |
+| Administrator of the organisation | `tenant_members.is_admin` | `/organisation`, accounts, usage, and every role in its projects |
+| Roles in every project | `tenant_members.roles` | What these roles may do, in each project of the organisation |
+| Roles in a project | `workspace_members` | What these roles may do, in this project |
+
+**Roles and permissions** (`roles.py`). A role is a set of the 16 permissions in `PERMISSIONS`; `STANDARD` is what the five standard roles may do. `tenants.roles` holds what an organisation changed or added, and `workspaces.roles` what a project changed or added. `roles_for` puts the three levels together, the project last, so a role that nobody changed follows the level above.
+
+- An endpoint asks `require(db, project or run, person, permission, what)`. **It never names a role.** Each change in a project must ask; `test_roles` finds one that does not.
+- Every permission needs `see`. Without it somebody is a reader (`request.state.reader`). With `see` alone, `guard` refuses every change.
+- The role `admin` always has everything and cannot be changed. Only somebody with it, or an administrator of the organisation, changes roles in a project. The permission `people` allows giving roles that may do no more than the person's own.
+- A role with people cannot be deleted. Decisions keep the name of a role of one's own, so they stay readable after it is gone.
+
+**Menu of a project** (`domain/project_menu.py`, `frontend/src/projectMenu.ts`). `workspaces.menu_off` lists the items that are off: `pipeline`, `library`, `docs`, `gap`, `manual`, `settings`. The frontend leaves them out, and shows `SwitchedOff` when the address of one is opened. The server does not refuse them, because this is no right. **A new page of a project gets a key in both files.**
+
+**Levels.** `App.tsx` works out the level from the page and the project: `platform`, `organisation` or `project`. `components/TopBar.tsx` shows the way there, and the menu offers the pages of that level only. Each choice has the name of its level above it, the present level is highlighted, and without a project the choice says "Choose a project".
+
+**Docs site in its own window.** Every link from the app to a docs site is a `DocsLink` (`components/DocsLink.tsx`), which opens `#ws-{id}/docs` in a new window. `openDocs` does the same for a reader who chooses a project, because the docs site is the only page a reader has there. Links inside the docs site stay in its window.
+
+**Logo** (`domain/logo.py`). Pillow reads PNG, JPG or WebP of at most 3 MB and 25 million pixels, and writes a PNG of at most 720 × 160. It is in `tenants.logo`, loaded only when asked for. `tenants.logo_mark` changes with it and is part of its address, so browsers may keep it.
+
+**Connections** (`secret_box.py`): the tokens of an organisation are one encrypted text, with its ID inside, so a copied row does not open elsewhere. A token goes only to the address it was entered for; a new address needs it again. Addresses must use https and be on the internet, checked when saving and before every request, also after a redirect. The organisation that runs the server is excepted.
+
+**Limits:** tokens of the month are counted from `llm_calls` before each request to a model. Steps wait in `jobs.py`; organisations take turns.
 
 ## 7. Sites
 
@@ -381,12 +459,15 @@ public_site/
 ├── current -> releases/<time>     a link, changed in one action
 └── releases/<time>/
     ├── index.html                 leads to the only project, or names none
-    └── <address>/
+    └── <project>/                 or <organisation>/<project>/
         ├── index.html, assets/    from npm run build:docs
-        └── data/  site.json, search.json, published.json, docs/<id>.json, diagrams/
+        └── data/  site.json, search.json, published.json, docs/<id>.json, diagrams/, logo-<mark>.png
+public_site/moved.json             earlier addresses and their projects; not public
 ```
 
-`clean` removes the sections `facts`, `inventory`, `trace`, `documents`, `questions`, `decisions` and `ui-gap` (GAP results), the written sections `related`, `gaps` and `observations`, columns with sources or Jira keys, footnotes, and links to internal hosts. Key links are never published. The two newest releases are kept. A new section that is only for the team **must be added to these lists**.
+**Addresses.** `paths` gives the place of each project: `<project>` with one organisation, `<organisation>/<project>` with several. `write` replaces one project and puts every other one, as it was released, at its present place. `arrange` only moves; it runs when an organisation is added or deleted, or its address changes. Each earlier address gets an `index.html` and a `go.js` that lead on and keep the part after `#`. A project that uses the address now goes first. No page names another project.
+
+`clean` removes the sections `facts`, `inventory`, `trace`, `documents`, `questions`, `decisions` and `ui-gap` (GAP results), the written sections `related`, `gaps` and `observations`, columns with sources or GAP results or Jira keys, footnotes, and links to internal hosts. Key links are never published. The two newest releases are kept. A new section that is only for the team **must be added to these lists**.
 
 **Confluence** (`domain/confluence_pages.py`): one page for each document below one page for the feature. The page says which version it is, and whether that version is approved. The app remembers the version of the page it wrote. If the page has a newer one, it asks before it replaces it.
 
@@ -396,12 +477,17 @@ public_site/
 
 ```mermaid
 erDiagram
+  tenants ||--o{ tenant_members : ""
+  tenants |o--o{ added_models : ""
+  accounts ||--o{ tenant_members : ""
+  tenants ||..o{ workspaces : ""
   workspaces ||--o{ workspace_members : ""
   workspaces ||--o{ pipeline_runs : ""
   workspaces ||--o{ repositories : ""
   workspaces ||--o{ prompt_versions : ""
   workspaces ||..o{ master_features : ""
   accounts ||--o{ sign_ins : ""
+  accounts ||--o{ account_identities : ""
   pipeline_runs ||--|{ stage_runs : ""
   pipeline_runs ||--o{ baselines : ""
   pipeline_runs ||--o{ approvals : ""
@@ -410,7 +496,7 @@ erDiagram
   pipeline_runs ||--o{ publications : ""
 ```
 
-`custom_document_types` and `confluence_pages` also belong to a project, and `source_change_events` to a run.
+`custom_document_types`, `confluence_pages` and `gap_actions` also belong to a project, and `source_change_events` to a run.
 
 **A feature in a run: what goes in**
 
@@ -443,14 +529,18 @@ A dotted line is a link by ID without a foreign key in the database.
 
 | Group | Table | Holds |
 |---|---|---|
-| People | `accounts` | Name, password hash, administrator or not, active or not |
-| | `sign_ins` | Hash of the session token, person, end |
+| Organisation | `tenants` | Name, address, logo, paused or not, connections, encrypted tokens, models, limits, changed and added roles |
+| | `tenant_members` | Who belongs to it, who is its administrator, and roles in every project |
+| | `added_models` | Models added in the app, with an encrypted key. Without an organisation: for the platform to release |
+| People | `accounts` | Name, password hash, administrator of the platform or not, active or not |
+| | `sign_ins` | Hash of the session token, person, chosen organisation, end |
+| | `account_identities` | Which person of a sign-in service owns an account; empty until SSO is built |
 | | `workspace_members` | Roles of a person in a project |
-| Project | `workspaces` | Name, platform, quarters, model rules, settings, choices for the sites and Confluence |
+| Project | `workspaces` | Name, platform, quarters, model rules, settings, choices for the sites and Confluence, roles that differ, menu items that are off |
 | | `repositories` | Repositories of the project |
 | | `prompt_versions` | Versions of the master prompt |
 | | `custom_document_types` | Document types of the project |
-| | `master_features` | The features of the project, with Jira keys, prompts, versions shown, Playwright choices |
+| | `master_features` | The features of the project, with Jira keys, whether it uses uploaded files only, prompts, versions shown, Playwright choices |
 | Run | `pipeline_runs`, `stage_runs` | The run and its 19 steps: state, attempt, progress, output, error |
 | | `baselines`, `approvals` | What was frozen, and who decided |
 | | `stage_events` | Lines of the activity log |
@@ -463,6 +553,7 @@ A dotted line is a link by ID without a foreign key in the database.
 | | `analyses` | Endpoints, data models, OpenAPI, comparison, diagrams |
 | | `document_versions` | Each version: structured content, Markdown, diagrams, sources, state, models |
 | | `gap_checks`, `gap_code` | GAP results, and the code they were compared with |
+| | `gap_actions` | Tickets created or linked for a result, and dismissed results with the reason. Belongs to the project |
 | | `ui_explorations` | Screens read with Playwright |
 | Afterwards | `publications` | Branch, commit and pull request |
 | | `source_change_events` | Changes found by step 19 |
@@ -470,7 +561,7 @@ A dotted line is a link by ID without a foreign key in the database.
 | Records | `audit_events` | Who did what, when |
 | | `llm_calls` | Each model request: model, tokens, time, result of the check, purpose |
 
-**Unique keys that matter.** One step of each number in a run; one analysis, requirement set, GAP check and Playwright record for a feature in a run; one version number for a document type of a feature in a run; one master feature for a Jira key in a project.
+**Unique keys that matter.** One step of each number in a run; one analysis, requirement set, GAP check and Playwright record for a feature in a run; one version number for a document type of a feature in a run; one master feature for a Jira key in a project; one project for a name in an organisation; one organisation for an address.
 
 **Changing the schema.** Change `models.py`, add a migration in `backend/migrations/versions/`, and run `test_migrations_streaming`, which compares the two.
 
@@ -514,7 +605,7 @@ With `AUTH_MODE=local`, the complete description is at `/docs`. With `AUTH_MODE=
 
 **Live events.** `GET /api/runs/{run_id}/events` is a stream of server-sent events: `stage_event` for a line of the log, `run` when a state or the progress changes. A browser that reconnects continues after `Last-Event-ID`.
 
-### All 167 endpoints
+### All 218 endpoints
 
 **Workspaces**
 
@@ -580,6 +671,7 @@ POST   /runs/{run_id}/features/{fid}/resolve
 PATCH  /runs/{run_id}/features/actions
 POST   /runs/{run_id}/features/{fid}/existing-docs
 PUT    /runs/{run_id}/features/documents
+PUT    /runs/{run_id}/features/files-only
 PUT    /runs/{run_id}/features/selection
 POST   /runs/{run_id}/document-types
 DELETE /runs/{run_id}/document-types/{code}
@@ -596,6 +688,16 @@ POST   /runs/{run_id}/gap/{fid}
 POST   /runs/{run_id}/gap/{fid}/stop
 PATCH  /runs/{run_id}/gap/{fid}/{req_id}
 GET    /runs/{run_id}/gap/{fid}/report.md
+GET    /runs/{run_id}/gap/{fid}/{req_id}/ticket
+POST   /runs/{run_id}/gap/{fid}/{req_id}/ticket
+GET    /runs/{run_id}/gap/{fid}/{req_id}/similar
+POST   /runs/{run_id}/gap/{fid}/{req_id}/link
+POST   /runs/{run_id}/gap/{fid}/{req_id}/dismiss
+DELETE /runs/{run_id}/gap/{fid}/{req_id}/actions/{action_id}
+POST   /runs/{run_id}/gap/{fid}/tickets/refresh
+GET    /projects/{ws_id}/tickets
+PUT    /projects/{ws_id}/tickets
+GET    /projects/{ws_id}/tickets/jira/{key}
 ```
 
 **Playwright**
@@ -632,6 +734,7 @@ PUT    /runs/{run_id}/sources/{sid}/type
 POST   /runs/{run_id}/features/{fid}/sources
 POST   /runs/{run_id}/features/{fid}/sources/bulk
 POST   /runs/{run_id}/features/{fid}/source-files
+DELETE /runs/{run_id}/features/{fid}/source-files/{sid}
 PUT    /runs/{run_id}/feature-repos/{fr_id}
 POST   /runs/{run_id}/postman
 PATCH  /runs/{run_id}/postman/{pid}
@@ -642,6 +745,8 @@ POST   /runs/{run_id}/features/{fid}/missing-acks
 
 ```text
 GET    /runs/{run_id}/extracted
+GET    /runs/{run_id}/extracted/{doc_id}/page
+GET    /runs/{run_id}/ocr
 GET    /runs/{run_id}/snippets/{snippet_id}
 GET    /runs/{run_id}/requirements
 PATCH  /runs/{run_id}/requirements
@@ -783,13 +888,65 @@ GET    /admin/metrics/langfuse
 
 ```text
 GET    /auth/me
+POST   /auth/organisation
+GET    /organisations/{tenant_id}/logo
 POST   /auth/login
 POST   /auth/logout
 POST   /auth/password
-GET    /roles
 GET    /accounts
 POST   /accounts
 PATCH  /accounts/{user}
+PUT    /accounts/{user}/roles
+DELETE /accounts/{user}
+```
+
+**Organisation**
+
+```text
+GET    /organisation
+PATCH  /organisation
+PUT    /organisation/logo
+DELETE /organisation/logo
+GET    /organisation/menu
+PUT    /organisation/menu
+PUT    /organisation/connections/{kind}
+DELETE /organisation/connections/{kind}
+POST   /organisation/connections/{kind}/check
+GET    /organisation/activity
+GET    /organisation/roles
+POST   /organisation/roles
+PUT    /organisation/roles/{role}
+DELETE /organisation/roles/{role}
+GET    /organisation/models
+POST   /organisation/models
+DELETE /organisation/models/{model_id}
+```
+
+**Roles of a project**
+
+```text
+GET    /projects/{ws_id}/roles
+POST   /projects/{ws_id}/roles
+PUT    /projects/{ws_id}/roles/{role}
+DELETE /projects/{ws_id}/roles/{role}
+```
+
+**Platform**
+
+```text
+GET    /platform
+POST   /platform/organisations
+PATCH  /platform/organisations/{tenant_id}
+DELETE /platform/organisations/{tenant_id}
+PUT    /platform/organisations/{tenant_id}/logo
+DELETE /platform/organisations/{tenant_id}/logo
+POST   /platform/organisations/{tenant_id}/people
+PUT    /platform/admins
+GET    /platform/models
+POST   /platform/models
+DELETE /platform/models/{model_id}
+POST   /platform/models/downloads
+POST   /platform/models/downloads/stop
 ```
 
 **Health**
@@ -807,6 +964,8 @@ GET    /health
 | `backend/cache.db` | `CACHE_PATH` | Cache |
 | `backend/storage/<run>/` | `STORAGE_DIR` | `diagrams` (also pictures of screens), `uploads`, bundles |
 | `backend/public_site/` | `PUBLIC_SITE_DIR` | Public site |
+| `backend/secrets.key` | `SECRETS_KEY_FILE`, or the key itself in `SECRETS_KEYS` | Opens the tokens of organisations. Made when the first one is saved |
+| `backend/ocr-models/` | `OCR_MODELS_DIR` | Models for reading scans in other languages than English |
 | `backend/playwright-sign-ins/` | `PLAYWRIGHT_SIGN_INS` | Sessions of portals |
 | `frontend/dist`, `frontend/dist-docs` | `FRONTEND_DIR`, `PUBLIC_FRONTEND_DIR` | Built screens, built public site |
 
@@ -823,6 +982,8 @@ All settings are in `config.py`, with their defaults; `backend/.env.example` lis
 | `SESSION_HOURS` | 12 | Length of a session |
 | `LOCAL_LLM_PARALLEL`, `ONLINE_LLM_PARALLEL` | 2, 6 | Requests at the same time |
 | `PROCESS_WORKERS`, `IO_CONCURRENCY` | 4, 8 | Parsing processes, requests to other systems at the same time |
+| `OCR`, `OCR_LANGUAGES`, `OCR_MAX_PAGES` | `true`, `en,hi`, 300 | Reading of scanned pages in step 8, when installed |
+| `JOBS_AT_ONCE` | 0 | Steps at the same time in the whole installation; 0 is no limit |
 | `REQUIREMENT_MODE` | `quick` | `thorough` asks a model |
 | `ANALYSIS_MAX_FILES`, `SYSTEM_MAX_FILES` | 60, 120 | Files read for a feature, and for a platform topic |
 | `DOCUMENT_SOURCE_CHARS` | 14000 | Evidence in one request; half for a local model |
@@ -841,9 +1002,10 @@ A project can set some of these for itself (`domain/project.py`).
 |---|---|
 | Whole pipeline | `test_stage1_api`, `test_stage2_api`, `test_steps3_10`, `test_steps11_19`, `test_nineteen_steps` |
 | Checks of answers, models, cache | `test_guard`, `test_router_cache_workers`, `test_online_models`, `test_evidence` |
-| Sources | `test_import_parser`, `test_document_links`, `test_swagger`, `test_repository_links` |
-| People, sites, Confluence | `test_people`, `test_projects`, `test_confluence` |
-| GAP analysis, Playwright | `test_gap_check`, `test_playwright` |
+| Sources, scans | `test_import_parser`, `test_document_links`, `test_swagger`, `test_repository_links`, `test_ocr` |
+| Limits, outages, conflicts of real systems | `test_real_systems` |
+| People, sites, Confluence | `test_people`, `test_sso`, `test_projects`, `test_confluence` |
+| GAP analysis, Playwright | `test_gap_check`, `test_gap_tickets`, `test_playwright` |
 | Database | `test_migrations_streaming` |
 
 ## 13. How to add something
@@ -851,8 +1013,8 @@ A project can set some of these for itself (`domain/project.py`).
 | To add | Change |
 |---|---|
 | A document type for every project | `domain/documents.py` and `domain/docspecs.py`. For one project, a person adds it in step 5 |
-| A model | `llm/llm_config.yaml`; a new kind of service also needs a class in `llm/providers/` |
+| A model | In the app under Platform, or `llm/llm_config.yaml`; a new kind of service also needs a class in `llm/providers/` |
 | A tool | A class in `tools/` with input schema, and its name in the list that the caller allows |
 | A framework for code analysis | Patterns in `domain/code.py`, with a test in `test_analysis_units` |
-| An endpoint | `api/`, with `require` for the role, and the project in the address |
+| An endpoint | `api/`, with `require` for the permission, and the project in the address |
 | A setting | `config.py` and `.env.example` |

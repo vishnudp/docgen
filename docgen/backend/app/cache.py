@@ -171,6 +171,22 @@ class TieredCache(CacheBackend):
             return n
 
 
+class ScopedCache(CacheBackend):
+    """A part of the cache that only one organisation reads and writes."""
+
+    def __init__(self, inner: CacheBackend, prefix: str):
+        self.inner, self.prefix = inner, prefix
+
+    def get(self, key: str) -> Any | None:
+        return self.inner.get(self.prefix + key)
+
+    def set(self, key: str, value: Any, ttl: int | None = None) -> None:
+        self.inner.set(self.prefix + key, value, ttl)
+
+    def delete_prefix(self, prefix: str) -> int:
+        return self.inner.delete_prefix(self.prefix + prefix)
+
+
 def build_cache(redis_url: str | None, default_ttl: int, path: str | None = None) -> CacheBackend:
     if redis_url:
         return RedisCache(redis_url, default_ttl)

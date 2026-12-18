@@ -9,13 +9,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.auth import logo_url
 from app.api.deps import get_actor, get_db
-from app.api.projects import SETTINGS_ROLES, get_project
+from app.api.projects import get_project
 from app.auth import is_reader
 from app.domain import catalog, menu, site_versions
-from app.models import DocumentVersion, MasterFeature, PipelineRun, Workspace
+from app.models import DocumentVersion, MasterFeature, PipelineRun, Tenant, Workspace
 from app.pipeline import engine
-from app.roles import EDIT_ROLES, require
+from app.roles import can, require
 
 router = APIRouter(prefix="/api/projects/{ws_id}/site", tags=["docs site"])
 D = DocumentVersion
@@ -65,6 +66,7 @@ def site(ws_id: str, request: Request, approved: bool = False, db: Session = Dep
 
 def build_site(db: Session, ws_id: str, approved: bool) -> dict:
     ws = get_project(db, ws_id)
+    t = db.get(Tenant, ws.tenant_id)
     cat = catalog.for_workspace(db, ws_id)
     order = {c: i for i, c in enumerate([*cat.shown, *(x for x in cat.by_code if x not in cat.shown)])}
     masters = {m.id: m for m in db.scalars(select(MasterFeature).where(MasterFeature.workspace_id == ws_id))}
@@ -93,6 +95,7 @@ def build_site(db: Session, ws_id: str, approved: bool) -> dict:
         f["place"] = place.get(f["id"], len(place))
     newest = {at: rows[0].id for at, rows in _versions(db, ws_id).items() if at[0] in masters}
     return {"waiting": 0 if approved else len(set(newest.values()) - {r.id for r in pages}),
+            "organisation": {"name": t.name, "logo": logo_url(t)},
             "project": {k: getattr(ws, k) for k in ("id", "name", "platform", "description", "docs_site_url")},
             "features": sorted(feats.values(), key=at),
             "empty": sorted(({"id": m.id, "name": m.name, "category": m.category, "parent_id": m.parent_id, "place": place[m.id]} for m in masters.values() if m.id not in feats),
@@ -115,7 +118,7 @@ class MenuIn(BaseModel):
 def put_menu(ws_id: str, body: MenuIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """Order of the features in the docs site, and the feature each one stands under."""
     get_project(db, ws_id)
-    require(db, ws_id, actor, EDIT_ROLES, "arrange the docs site")
+    require(db, ws_id, actor, "work", "arrange the docs site")
     try:
         menu.arrange(db, ws_id, [(i.id, i.parent_id) for i in body.items])
     except menu.MenuError as e:
@@ -131,7 +134,7 @@ def put_menu(ws_id: str, body: MenuIn, db: Session = Depends(get_db), actor: str
 def get_versions(ws_id: str, feature_id: str | None = None, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """Every document with its versions, what was chosen, and what the team and the readers see because of it."""
     ws = get_project(db, ws_id)
-    roles = require(db, ws_id, actor, EDIT_ROLES, "see the versions of documents")
+    require(db, ws_id, actor, "see", "see the versions of documents")
     cat, project = catalog.for_workspace(db, ws_id), site_versions.project_mode(ws)
     order = {cat.doc_key(c): i for i, c in enumerate(cat.shown)}
     brief = lambda v: v and {"id": v.id, "version": v.version, "status": v.status}  # noqa: E731
@@ -147,7 +150,7 @@ def get_versions(ws_id: str, feature_id: str | None = None, db: Session = Depend
             "choice": choice if choice == site_versions.HIDDEN or any(v.id == choice for v in rows) else None,
             "versions": [{**brief(v), "created_at": v.created_at} for v in rows],
             "team": brief(site_versions.pick(rows, project, own, key, False)), "readers": brief(site_versions.pick(rows, project, own, key, True))})
-    return {"mode": project, "may_change": bool(set(roles) & set(SETTINGS_ROLES)),
+    return {"mode": project, "may_change": "site" in can(db, ws_id, actor),
             "features": [{"id": m.id, "name": m.name, "mode": (m.site_versions or {}).get("mode"), "documents": sorted(docs[m.id], key=lambda d: order.get(d["key"], 99))}
                          for m in menu.ordered(masters.values()) if m.id in docs]}
 
@@ -159,7 +162,7 @@ class ProjectVersionsIn(BaseModel):
 @router.put("/versions")
 def put_versions(ws_id: str, body: ProjectVersionsIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "choose the versions of the docs site")
+    require(db, ws_id, actor, "site", "choose the versions of the docs site")
     before = site_versions.project_mode(ws)
     if body.mode == site_versions.CHOSEN != before:      # what is shown now stays until somebody chooses another version
         have = _versions(db, ws_id)
@@ -180,7 +183,7 @@ class FeatureVersionsIn(BaseModel):
 @router.put("/versions/{mid}")
 def put_feature_versions(ws_id: str, mid: str, body: FeatureVersionsIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "choose the versions of the docs site")
+    require(db, ws_id, actor, "site", "choose the versions of the docs site")
     m = db.get(MasterFeature, mid)
     if m is None or m.workspace_id != ws_id:
         raise HTTPException(404, "Feature not found.")
@@ -207,7 +210,7 @@ class ShowIn(BaseModel):
 def show(ws_id: str, body: ShowIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """Show exactly these versions from now on. Of several versions of one document, the newest one."""
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "choose the versions of the docs site")
+    require(db, ws_id, actor, "site", "choose the versions of the docs site")
     ids, have = set(body.ids), _versions(db, ws_id)
     picked = {at: v.id for at, rows in have.items() if (v := next((v for v in rows if v.id in ids), None))}
     shown = 0

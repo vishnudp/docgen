@@ -1,6 +1,8 @@
+import { DocsLink } from "./components/DocsLink";
 import { useState } from "react";
 import { api } from "./api";
-import { canWork, has } from "./me";
+import { canWork, may } from "./me";
+import { firstPage, offers } from "./projectMenu";
 import { DeleteProject } from "./components/DeleteProject";
 import { useLoad } from "./components/useLoad";
 import type { Me, Workspace } from "./types";
@@ -10,7 +12,7 @@ const day = (s: string) => new Date(s).toLocaleDateString(undefined, { day: "num
 /** Every project with what it holds, and the way into each of its parts. */
 export function Projects({ projects, me, onAdd, onOpen, onChanged, onDeleted }: {
   me: Me;
-  projects: Workspace[]; onAdd: () => void; onOpen: (id: string, page: "pipeline" | "library" | "settings") => void; onChanged: () => Promise<unknown>; onDeleted: (id: string) => Promise<unknown>;
+  projects: Workspace[]; onAdd: () => void; onOpen: (id: string, page: "pipeline" | "library" | "docs" | "settings") => void; onChanged: () => Promise<unknown>; onDeleted: (id: string) => Promise<unknown>;
 }) {
   const overview = useLoad(api.projectOverview, [projects]);
   const [error, setError] = useState<string | null>(null);
@@ -26,19 +28,19 @@ export function Projects({ projects, me, onAdd, onOpen, onChanged, onDeleted }: 
       <header className="panel__head library-page__head">
         <div>
           <h1>Projects</h1>
-          <p className="lede">Each project has its own features, Jira queries, repositories, prompt and documents.</p>
+          <p className="lede">{me.organisation && `The projects of ${me.organisation.name}. `}Choose one to open it. Each project has its own features, Jira queries, repositories, prompt and documents.</p>
         </div>
         {me.is_admin && <button type="button" className="primary" onClick={onAdd}>Add project</button>}
       </header>
       {(error || overview.error) && <div className="notice notice--error" role="alert">{error ?? overview.error}</div>}
-      {active.length === 0 && <p className="muted">{me.is_admin ? "No projects yet. Add one to start creating documentation." : "You are not in a project yet. Ask an administrator to add you to one."}</p>}
+      {active.length === 0 && <p className="muted">{me.is_admin ? "No projects yet. Add one to start creating documentation." : "You are not in a project yet. Ask an administrator of your organisation to add you to one."}</p>}
       <ul className="projects">
         {active.map((p) => {
           const o = overview.data?.projects[p.id];
           return (
             <li key={p.id} className="project">
               <div className="project__main">
-                <h2><button type="button" className="project__name" onClick={() => (canWork(me, p.id) ? onOpen(p.id, "library") : (window.location.hash = `ws-${p.id}/docs`))}>{p.name}</button></h2>
+                <h2><button type="button" className="project__name" onClick={() => onOpen(p.id, firstPage(p, canWork(me, p.id)))}>{p.name}</button></h2>
                 <p className="small muted">{p.platform}{p.description && `. ${p.description}`}</p>
                 <p className="small muted">{p.releases.length > 1 ? `${p.releases[0]} to ${p.releases[p.releases.length - 1]}` : p.releases[0]}</p>
               </div>
@@ -48,11 +50,11 @@ export function Projects({ projects, me, onAdd, onOpen, onChanged, onDeleted }: 
                 <div><dt>Last document</dt><dd>{o?.latest_at ? day(o.latest_at) : "–"}</dd></div>
               </dl>
               <div className="project__links">
-                {canWork(me, p.id) && <button type="button" className="link" onClick={() => onOpen(p.id, "library")}>Features and documents</button>}
-                {canWork(me, p.id) && <button type="button" className="link" onClick={() => onOpen(p.id, "pipeline")}>Pipeline</button>}
-                <a href={`#ws-${p.id}/docs`}>Docs site</a>
-                {canWork(me, p.id) && <button type="button" className="link" onClick={() => onOpen(p.id, "settings")}>Settings</button>}
-                {(me.mode === "local" || has(me, p.id, "admin")) && <button type="button" className="link bad project__delete" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}>Delete</button>}
+                {canWork(me, p.id) && offers(p, "library") && <button type="button" className="link" onClick={() => onOpen(p.id, "library")}>Features and documents</button>}
+                {canWork(me, p.id) && offers(p, "pipeline") && <button type="button" className="link" onClick={() => onOpen(p.id, "pipeline")}>Pipeline</button>}
+                {offers(p, "docs") && <DocsLink to={`#ws-${p.id}/docs`}>Docs site</DocsLink>}
+                {canWork(me, p.id) && offers(p, "settings") && <button type="button" className="link" onClick={() => onOpen(p.id, "settings")}>Settings</button>}
+                {(me.mode === "local" || may(me, p.id, "delete_project")) && <button type="button" className="link bad project__delete" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}>Delete</button>}
               </div>
             </li>
           );

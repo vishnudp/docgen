@@ -29,7 +29,7 @@ from app.models import Analysis, DocumentVersion, Feature, MasterFeature, Pipeli
 from app.pipeline import engine, rewrite
 from app.pipeline.handlers.stage13_generate import save_version
 from app.pipeline.stages import STAGE_BY_NO
-from app.roles import EDIT_ROLES, require, roles_of
+from app.roles import GATE, can, require
 
 router = APIRouter(prefix="/api/runs/{run_id}", tags=["steps 11-15"])
 
@@ -138,10 +138,10 @@ def document(run_id: str, vid: str, request: Request, db: Session = Depends(get_
     meta = _doc_meta(v, db.get(Feature, v.feature_id), catalog.for_run(db, run_id))
     if not meta["feature"] and v.master_id and (m := db.get(MasterFeature, v.master_id)):
         meta["feature"] = m.name   # step 3 ran again since, which replaced the run's features
-    roles = set(roles_of(db, db.get(PipelineRun, run_id).workspace_id, actor))
+    mine = can(db, db.get(PipelineRun, run_id).workspace_id, actor)
     newest = v.is_latest and not _newer(db, v)
-    return {**meta, "markdown": v.markdown, "can_edit": newest and v.code != catalog.GAP and bool(roles & EDIT_ROLES),
-            "can_approve": newest and bool(roles & set(STAGE_BY_NO[15].gate_roles)),
+    return {**meta, "markdown": v.markdown, "can_edit": newest and v.code != catalog.GAP and "work" in mine,
+            "can_approve": newest and "approve_documents" in mine,
             "open_question_list": v.open_questions, "gap": v.content.get("gap") if v.code == "J" else None,
             "history": [{"id": h.id, "version": h.version, "status": h.status, "origin": h.origin,
                          "created_by": h.created_by, "created_at": h.created_at, "review_comment": h.review_comment}
@@ -160,7 +160,7 @@ def diagram(run_id: str, name: str):
 
 
 def _gate_open(db, run_id, stage_no, actor, action):
-    require(db, run_id, actor, set(STAGE_BY_NO[stage_no].gate_roles), action)
+    require(db, run_id, actor, GATE[stage_no], action)
     try:
         engine.require_status(db, run_id, stage_no, "awaiting_review")
     except engine.EngineError as e:
@@ -190,7 +190,7 @@ def review(run_id: str, vid: str, body: ReviewIn, db: Session = Depends(get_db),
     v = db.get(DocumentVersion, vid)
     if v and v.run_id == run_id and (v.origin == "human" or v.code == catalog.MANUAL_UI) and body.decision == "approve" and engine.get_stage(db, run_id, 15).status != "awaiting_review":
         # a text that a person edited, or a manual that a person added, can be approved at any time, also when the steps are finished
-        require(db, run_id, actor, set(STAGE_BY_NO[15].gate_roles), "approve documents")
+        require(db, run_id, actor, "approve_documents", "approve documents")
         _not_working(db, c, run_id)
     else:
         _gate_open(db, run_id, 15, actor, "review documents")
@@ -227,9 +227,9 @@ def _known(db, run_id, fid):
 def edit(run_id: str, vid: str, body: EditIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """A person's edit becomes a new version (origin human), checked with the step 14 rules. No model is asked. Before, during and after
     the review in step 15: a version that was approved stays what readers see until the new one is approved and chosen."""
-    require(db, run_id, actor, EDIT_ROLES, "edit documents")
+    require(db, run_id, actor, "work", "edit documents")
     if body.approve:
-        require(db, run_id, actor, set(STAGE_BY_NO[15].gate_roles), "approve documents")
+        require(db, run_id, actor, "approve_documents", "approve documents")
     _not_working(db, c, run_id)
     v = db.get(DocumentVersion, vid)
     if v is None or v.run_id != run_id:
@@ -291,7 +291,7 @@ def _items(db: Session, run_id: str, body: RegenerateIn) -> list[dict]:
 def preview(run_id: str, body: PreviewIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """What would happen, for the question before it: which documents a model would write, and what changed. Nothing is written."""
     run = _run(db, run_id)
-    require(db, run_id, actor, EDIT_ROLES, "regenerate documents")
+    require(db, run_id, actor, "work", "regenerate documents")
     check_model(db, c, run.workspace_id, body.model)
     try:
         return {"documents": rewrite.preview(db, c, run_id, _items(db, run_id, body), body.model, body.whole, body.repositories), "skipped": []}
@@ -304,7 +304,7 @@ async def regenerate(run_id: str, body: RegenerateIn, db: Session = Depends(get_
                actor: str = Depends(get_actor)):
     """Write only the named documents (again), as new versions, and go on to the review in step 15."""
     run = _run(db, run_id)
-    require(db, run_id, actor, EDIT_ROLES, "regenerate documents")
+    require(db, run_id, actor, "work", "regenerate documents")
     items = _items(db, run_id, body)
     check_model(db, c, run.workspace_id, body.model)
     try:

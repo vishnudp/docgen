@@ -15,11 +15,12 @@ interface Report {
 export function Stage18Complete(props: StepProps) {
   const r = props.stage?.output as Report | null;
   const [state, setState] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pr = r?.publication;
   async function refresh() {
     setBusy(true);
-    try { setState((await api.refreshPr(props.runId)).pr_state); } finally { setBusy(false); }
+    try { const now = await api.refreshPr(props.runId); setState(now.pr_state); setConflict(now.conflict); } finally { setBusy(false); }
   }
   async function mockMerge() {
     const n = Number(pr?.pr_url.split("/").pop());
@@ -33,6 +34,7 @@ export function Stage18Complete(props: StepProps) {
           {pr && (
             <div className="notice">
               <p>Pull request <a href={pr.pr_url} target="_blank" rel="noreferrer">{pr.pr_url}</a> is <strong>{state ?? pr.pr_state}</strong>{pr.mock ? " (mock)" : ""}.</p>
+              {conflict && <p className="warn-text">{conflict}</p>}
               <div className="actions">
                 <button type="button" className="secondary" disabled={busy} onClick={refresh}>Check pull request status</button>
                 {pr.mock && (state ?? pr.pr_state) === "open" && <button type="button" className="link" onClick={mockMerge}>Simulate merging (mock only)</button>}

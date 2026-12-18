@@ -159,7 +159,7 @@ def test_problems_are_reported_together_before_anything_is_created(make_containe
         # live integrations without a GitHub token: example code only when asked for
         c.settings.use_mock_integrations = False
         ok = [{"id": repos["backend"], "branch": "main"}]
-        assert "GITHUB_TOKEN" in str(post(repositories=ok).json())
+        assert "GitHub is not connected" in str(post(repositories=ok).json())
         assert client.get("/api/library/quick", params={"workspace_id": ws["id"]}).json()["items"] == []
         r = post(repositories=ok, allow_example=True)
         assert r.status_code == 201 and _wait(client, r.json()["run_id"])["status"] == "ready"

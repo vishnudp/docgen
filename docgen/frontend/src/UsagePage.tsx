@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { api } from "./api";
 import { LangfusePanel } from "./components/LangfusePanel";
 import { useLoad } from "./components/useLoad";
+import { useMe } from "./me";
 import { count, duration, money, number } from "./format";
 import type { Usage, UsageBy, UsageCost, UsageDocument, UsageSum, Workspace } from "./types";
 
@@ -12,6 +13,7 @@ const STATE: Record<string, string> = { writing: "being written", unfinished: "n
 
 /** How many tokens the documents took, why, and what the same work would have cost elsewhere. For administrators. */
 export function UsagePage({ projects, project, onProject }: { projects: Workspace[]; project: string; onProject: (id: string) => void }) {
+  const { me } = useMe();
   const [feature, setFeature] = useState("");
   const [doc, setDoc] = useState("");
   const [days, setDays] = useState("");
@@ -39,7 +41,7 @@ export function UsagePage({ projects, project, onProject }: { projects: Workspac
       {data && (data.total.requests === 0
         ? <div className="notice"><p>{data.total.from_cache ? `No model was asked for this choice. ${data.total.from_cache} answers came from the cache, which uses no tokens.` : "No model was asked for this choice yet. The figures appear when step 13 writes a document."}</p></div>
         : <Figures data={data} />)}
-      {data && <LangfusePanel days={days} />}
+      {data && me.is_platform_admin && <LangfusePanel days={days} />}
     </main>
   );
 }

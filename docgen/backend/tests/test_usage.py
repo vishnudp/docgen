@@ -89,7 +89,7 @@ def filled(make_container):
 
 def test_figures_ranking_and_reasons(filled):
     with filled.session_factory() as db:
-        p = metrics.page(db, price_list(), None, None, None, None)
+        p = metrics.page(db, price_list(), "default", None, None, None, None)
         assert (p["total"]["requests"], p["total"]["from_cache"], p["total"]["input"], p["total"]["output"], p["total"]["rejected"]) == (5, 1, 34600, 1300, 1)
         assert p["total"]["paid"] == {"usd": 0.0, "requests": 0, "unpriced": 0}
         first, second = p["ranking"]["version"]["rows"]
@@ -104,7 +104,7 @@ def test_figures_ranking_and_reasons(filled):
         opus = next(c for c in p["costs"] if c["id"] == "claude-opus-5-5")
         assert opus["input"] == pytest.approx(34600 * 4 / 1e6) and opus["output"] == pytest.approx(1300 * 20 / 1e6)
         assert opus["input_cached"] < opus["input"] and opus["per_document"] == pytest.approx(32600 * 4 / 1e6 + 1200 * 20 / 1e6)
-        only = metrics.page(db, price_list(), filled.ids["ws"], "m" * 36, "requirements", None)
+        only = metrics.page(db, price_list(), "default", filled.ids["ws"], "m" * 36, "requirements", None)
         assert only["total"]["tokens"] == 2100 and len(only["documents_types"]) == 2
 
 
@@ -113,7 +113,7 @@ def test_an_online_model_has_a_real_cost(filled):
         db.add(LLMCall(prompt_id="x", prompt_version="1", model_alias="online", provider="openai_compatible", model_id="gpt-6.2-sol", input_tokens=10_000, output_tokens=1000, cached_tokens=4000, at=T))
         db.add(LLMCall(prompt_id="x", prompt_version="1", model_alias="rovo", provider="rovo", model_id="auto", input_tokens=10, output_tokens=10, at=T))
         db.commit()
-        paid = metrics.page(db, price_list(), None, None, None, None)["total"]["paid"]
+        paid = metrics.page(db, price_list(), "default", None, None, None, None)["total"]["paid"]
         assert paid["usd"] == pytest.approx((6000 * 2 + 4000 * 0.1 + 1000 * 10) / 1e6) and (paid["requests"], paid["unpriced"]) == (2, 1)
 
 
@@ -158,7 +158,7 @@ def test_only_administrators_see_the_page(filled, settings):
         assert http.get("/api/admin/metrics").status_code == 401
         for user, code in (("ann", 403), ("boss", 200)):
             assert http.post("/api/auth/login", json={"user": user, "password": "long-enough-1"}).status_code == 200
-            assert http.get("/api/admin/metrics").status_code == code and http.get("/api/admin/metrics/langfuse").status_code == code
+            assert http.get("/api/admin/metrics").status_code == code and http.get("/api/admin/metrics/langfuse").status_code == 403       # Langfuse is the platform's
 
 
 async def test_langfuse_gets_each_request_once_and_no_text(filled, monkeypatch):

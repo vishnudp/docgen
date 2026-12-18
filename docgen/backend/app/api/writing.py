@@ -22,7 +22,7 @@ from app.models import DocumentVersion, Feature, FeatureRepo, MasterFeature, Pip
 from app.pipeline import engine, rewrite
 from app.pipeline.autopilot import job_key, run_quick
 from app.pipeline.handlers.stage13_generate import PASTED, ROUTE, latest, refresh_overview, save_version
-from app.roles import EDIT_ROLES, require
+from app.roles import require
 
 router = APIRouter(prefix="/api/library/features/{mid}", tags=["single documents and prompts"])
 V = DocumentVersion
@@ -105,7 +105,7 @@ class WriteIn(BaseModel):
 async def write(mid: str, body: WriteIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Write only these documents, as new versions. All other documents of the feature stay as they are."""
     m = _get(db, mid)
-    require(db, m.workspace_id, actor, EDIT_ROLES, "write documents")
+    require(db, m.workspace_id, actor, "work", "write documents")
     b = _ready(db, c, m, body.codes)
     check_model(db, c, m.workspace_id, body.model)
     try:
@@ -155,7 +155,7 @@ class PasteIn(BaseModel):
 async def paste(mid: str, code: str, body: PasteIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Save the answer of Rovo Chat as the next version of a document. It is checked and reviewed like every other one."""
     m = _get(db, mid)
-    require(db, m.workspace_id, actor, EDIT_ROLES, "add documents")
+    require(db, m.workspace_id, actor, "work", "add documents")
     b = _ready(db, c, m, [code])
     cat, f, run_id = catalog.for_run(db, b.run.id), b.feature, b.run.id
     md = rovo_chat.parse(body.markdown)
@@ -228,7 +228,7 @@ class FeatureMasterIn(BaseModel):
 def put_master(mid: str, body: FeatureMasterIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """The master prompt of one feature. Used when a document is written next."""
     m = _get(db, mid)
-    require(db, m.workspace_id, actor, EDIT_ROLES, "change the prompts of a feature")
+    require(db, m.workspace_id, actor, "work", "change the prompts of a feature")
     text = body.text.strip()
     if text and len(text) < 10:
         raise HTTPException(422, "The master prompt is too short.")
@@ -243,7 +243,7 @@ def put_master(mid: str, body: FeatureMasterIn, db: Session = Depends(get_db), c
 def put_prompt(mid: str, doc_key: str, body: FeaturePromptIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Used when a document is written next. Documents that exist are not touched."""
     m = _get(db, mid)
-    require(db, m.workspace_id, actor, EDIT_ROLES, "change the prompts of a feature")
+    require(db, m.workspace_id, actor, "work", "change the prompts of a feature")
     cat = catalog.for_workspace(db, m.workspace_id)
     code = next((x for x in cat.codes if cat.doc_key(x) == doc_key), None)
     if code is None:

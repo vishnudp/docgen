@@ -1,9 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, setCurrentUser } from "../api";
-import { ROLE_TEXT, rolesIn, useMe } from "../me";
-import type { Member } from "../types";
-
-const names = (roles: string[]) => roles.map((r) => ROLE_TEXT[r] ?? r).join(", ");
+import { rolesIn, useMe } from "../me";
+import type { Member, RoleName } from "../types";
 
 /** Who is using the app. With sign-in: the account. Without it: "Acting as", which is a name for the record and no protection. */
 export function People({ workspaceId }: { workspaceId: string | null }) {
@@ -14,7 +12,8 @@ export function People({ workspaceId }: { workspaceId: string | null }) {
 function ActingAs({ workspaceId }: { workspaceId: string }) {
   const { me, reload } = useMe();
   const [members, setMembers] = useState<Member[]>([]);
-  const load = () => { api.members(workspaceId).then((r) => setMembers(r.members)).catch(() => undefined); };
+  const [roles, setRoles] = useState<RoleName[]>([]);
+  const load = () => { api.members(workspaceId).then((r) => { setMembers(r.members); setRoles(r.roles); }).catch(() => undefined); };
   useEffect(load, [workspaceId]);
   const choose = async (u: string) => { setCurrentUser(u); await reload(); };
   const known = members.some((m) => m.user === me.user);
@@ -28,7 +27,7 @@ function ActingAs({ workspaceId }: { workspaceId: string }) {
             <li key={m.user}>
               <label className="check">
                 <input type="radio" name="acting-as" checked={me.user === m.user} onChange={() => choose(m.user)} />
-                <span><strong>{m.display_name}</strong> <span className="muted small">{names(m.roles)}</span></span>
+                <span><strong>{m.display_name}</strong> <span className="muted small">{roles.filter((r) => m.roles.includes(r.key)).map((r) => r.title).join(", ")}</span></span>
               </label>
             </li>
           ))}
@@ -59,7 +58,7 @@ function AccountMenu({ workspaceId }: { workspaceId: string | null }) {
     <details className="people">
       <summary>{me.display_name}</summary>
       <div className="people__panel">
-        <p className="small">Logged in as <strong>{me.user}</strong>{me.is_admin ? ", administrator of this installation" : roles.length ? `, ${names(roles).toLowerCase()} in this project` : ""}.</p>
+        <p className="small">Logged in as <strong>{me.user}</strong>{me.is_admin ? `, administrator of ${me.organisation?.name}` : me.is_platform_admin && !roles.length ? ", administrator of the platform" : roles.length ? `, ${roles.join(", ")} in this project` : ""}.</p>
         {changing ? (
           <form className="people__add" onSubmit={change}>
             <label>Present password<input type="password" autoComplete="current-password" value={form.old} onChange={(e) => setForm({ ...form, old: e.target.value })} /></label>

@@ -54,7 +54,65 @@ def _requirement_lines(name: str) -> list[str]:
     ]
 
 
+# tickets of the made-up Jira: some that exist, and those created while the app runs
+TICKETS: dict[str, dict] = {
+    "MOCK-901": {"summary": "Notify learners when an event is published", "type": "Story", "status": ("To Do", "new"),
+                 "text": "Subscribed learners must get a notification within 5 minutes after an item is published."},
+    "MOCK-902": {"summary": "Filter the list of items by department", "type": "Task", "status": ("Done", "done"), "text": "Learners see the items of their department only."},
+    "MOCK-903": {"summary": "Administrators edit and publish items", "type": "Story", "status": ("In Progress", "indeterminate"), "text": "Create, edit and publish items in the admin portal."},
+}
+SENT: list[dict] = []       # what a test or a trial created
+
+
+def _ticket(key: str) -> dict:
+    t = TICKETS[key]
+    return {"key": key, "mock": True, "fields": {"summary": t["summary"], "status": {"name": t["status"][0], "statusCategory": {"key": t["status"][1]}}, "issuetype": {"name": t["type"]},
+                                                 "updated": NOW, "parent": t.get("parent"), "description": t["text"] if isinstance(t["text"], dict) else _adf([t["text"]])}}
+
+
+def ticket_types(project: str) -> dict | None:
+    names = {"MOCK": "Made-up project", "LOCKED": "Project without rights"}
+    return {"key": project, "name": names[project], "may_create": project != "LOCKED", "types": [{"id": "10001", "name": "Story"}, {"id": "10004", "name": "Bug"}, {"id": "10009", "name": "Change"}]} \
+        if project in names else None
+
+
+def ticket_fields(type_id: str) -> dict:
+    f = lambda i, name, schema, need=True, **k: {"fieldId": i, "name": name, "required": need, "hasDefaultValue": False, "schema": schema, **k}  # noqa: E731
+    own = {"10004": [f("customfield_1", "Severity", {"type": "option"}, allowedValues=[{"id": "1", "value": "High"}, {"id": "2", "value": "Low"}])],
+           "10009": [f("customfield_2", "Approver", {"type": "user"})]}
+    return {"fields": [f("summary", "Summary", {"type": "string"}), f("priority", "Priority", {"type": "priority"}, False), *own.get(type_id, [])]}
+
+
+def create_issue(fields: dict) -> dict:
+    key = f"MOCK-{950 + len(SENT)}"
+    SENT.append({"key": key, "fields": fields, "files": []})
+    TICKETS[key] = {"summary": fields["summary"], "type": "Story", "status": ("To Do", "new"), "text": fields.get("description") or {}, "parent": fields.get("parent")}
+    return {"key": key}
+
+
+def attach_to_issue(key: str, name: str) -> dict:
+    next(s for s in SENT if s["key"] == key)["files"].append(name)
+    return {"name": name}
+
+
+def create_ticket(title: str, description: str) -> dict:
+    SENT.append({"key": f"INC{1000 + len(SENT)}", "title": title, "description": description})
+    return {"key": SENT[-1]["key"], "url": None}
+
+
+def _find_tickets(jql: str) -> list[dict]:
+    keys = re.search(r"key in \(([^)]*)\)", jql)
+    if keys:
+        return [_ticket(k.strip()) for k in keys.group(1).split(",") if k.strip() in TICKETS]
+    words = [w.lower() for w in re.findall(r'summary ~ "([^"]+)"', jql)]
+    return [_ticket(k) for k, t in TICKETS.items() if any(w in t["summary"].lower() for w in words) and not ("statusCategory != Done" in jql and t["status"][1] == "done")]
+
+
 def issue(key: str) -> dict:
+    if key in TICKETS:
+        return _ticket(key)
+    if key == "MOCK-404":
+        raise ValueError("404 Not Found (mock)")
     name, versions = FEATURES.get(key, (f"Sample issue {key}", ["Q2"]))
     known = key in FEATURES
     n = _num(key)
@@ -88,6 +146,8 @@ def children(parent: str) -> list[dict]:
 
 
 def search(jql: str, max_results: int = 50) -> dict:
+    if re.match(r"key in \(|(project in \([A-Z, ]+\) AND )?\(summary ~ \"|parent in \([^)]*\)( AND statusCategory != Done)? ORDER BY updated", jql):     # the GAP analysis asks like this
+        return {"issues": _find_tickets(jql) if "parent in" not in jql else [], "mock": True}
     parent = re.search(r'(?:parent|"Epic Link")\s*=\s*"?([A-Z][A-Z0-9]+-\d+)', jql)
     if parent:
         return {"issues": children(parent.group(1)) if parent.group(1) in FEATURES else [], "mock": True}

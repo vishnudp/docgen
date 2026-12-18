@@ -19,8 +19,8 @@ router = APIRouter(prefix="/api", tags=["pipeline"])
 
 
 @router.get("/stages")
-def list_stages(db: Session = Depends(get_db)):
-    used = {r for rs in db.scalars(select(Workspace.releases)) for r in rs or []}   # quarters added elsewhere
+def list_stages(request: Request, db: Session = Depends(get_db)):
+    used = {r for rs in db.scalars(select(Workspace.releases).where(Workspace.tenant_id == request.state.tenant_id)) for r in rs or []}   # quarters added elsewhere
     return {"stages": [s.model_dump() for s in STAGES], "releases": release_list(used | set(RELEASES))}
 
 
@@ -47,8 +47,8 @@ async def start_stage(run_id: str, stage_no: int, body: StartStageIn | None = No
                       db: Session = Depends(get_db), c: Container = Depends(get_container),
                       actor: str = Depends(get_actor)):
     run = _run(db, run_id)
-    from app.roles import EDIT_ROLES, require
-    require(db, run_id, actor, EDIT_ROLES, f"run step {stage_no}")
+    from app.roles import require
+    require(db, run_id, actor, "work", f"run step {stage_no}")
     override = body.model_override if body else None
     inputs = body.inputs if body else None
     ok, why = engine.can_start(db, run_id, stage_no)
@@ -92,8 +92,8 @@ def run_llm_calls(run_id: str, db: Session = Depends(get_db)):
 def reopen_stage(run_id: str, stage_no: int, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """Make a finished step editable again. Later finished steps keep their output and are marked stale."""
     _run(db, run_id)
-    from app.roles import EDIT_ROLES, require
-    require(db, run_id, actor, EDIT_ROLES, f"reopen step {stage_no}")
+    from app.roles import require
+    require(db, run_id, actor, "work", f"reopen step {stage_no}")
     try:
         stale = engine.reopen(db, run_id, stage_no, actor, edit=True)
     except engine.EngineError as e:
@@ -106,8 +106,8 @@ def reopen_stage(run_id: str, stage_no: int, db: Session = Depends(get_db), acto
 def undo_reopen(run_id: str, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """Put a step back that was opened for a change, when nothing was changed."""
     _run(db, run_id)
-    from app.roles import EDIT_ROLES, require
-    require(db, run_id, actor, EDIT_ROLES, "put this step back")
+    from app.roles import require
+    require(db, run_id, actor, "work", "put this step back")
     try:
         no = engine.undo_reopen(db, run_id, actor)
     except engine.EngineError as e:

@@ -23,7 +23,7 @@ class WorkspaceCreate(BaseModel):
     platform: str = Field(default="iGOT Karmayogi", min_length=2, max_length=120)
     description: str = Field(default="", max_length=2000)
     releases: list[str] = Field(min_length=1)
-    docs_site_url: str
+    docs_site_url: str = ""      # "": the project has no documentation site yet
     enabled_integrations: list[str] = Field(default_factory=lambda: list(SUPPORTED_INTEGRATIONS))
     llm_policy: LLMPolicyIn = LLMPolicyIn()
 
@@ -41,7 +41,7 @@ class WorkspaceCreate(BaseModel):
     @classmethod
     def _url(cls, v: str) -> str:
         v = v.strip()
-        if not re.match(r"^https?://[^\s]+$", v):
+        if v and not re.match(r"^https?://[^\s]+$", v):
             raise ValueError("docs_site_url must be an http(s) URL")
         return v
 
@@ -75,6 +75,7 @@ class WorkspaceOut(BaseModel):
     llm_policy: dict[str, Any]
     created_at: datetime
     archived: bool = False
+    menu_off: list[str] = []
     latest_run_id: str | None = None
 
 
@@ -121,6 +122,7 @@ class ImportPreviewIn(BaseModel):
 
 class ImportCreateIn(ImportPreviewIn):
     name: str = Field(min_length=1, max_length=120)
+    files_only: bool = False      # every feature of the list uses uploaded files instead of Jira and Confluence
 
     @field_validator("name")
     @classmethod
@@ -130,4 +132,5 @@ class ImportCreateIn(ImportPreviewIn):
 
 class EntryToggleIn(BaseModel):
     entry_ids: list[str] = Field(min_length=1, max_length=5000)
-    included: bool
+    included: bool | None = None
+    files_only: bool | None = None

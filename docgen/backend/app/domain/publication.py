@@ -71,7 +71,10 @@ async def assemble(ctx, repo: str | None, base_branch: str) -> dict:
     else:
         base = ToolResult(ok=True, data={"sha": None})
         tree = ToolResult(ok=True, data={"files": []})
-    existing_paths = {f["path"] for f in tree.data["files"]} if tree.ok else set()
+    if not tree.ok:
+        raise RuntimeError(f"Could not list the files of {repo}: {tree.error}")
+    existing_paths = {f["path"] for f in tree.data["files"]}
+    whole = not tree.data.get("truncated")      # GitHub lists only a part of a very large repository
     total = len(files)
     for path, f in sorted(files.items()):
         if f["kind"] == "document":
@@ -80,11 +83,18 @@ async def assemble(ctx, repo: str | None, base_branch: str) -> dict:
 
     async def current(path: str) -> str | None:
         """The file as it is in the docs repository; None when it is not there."""
-        if tree.ok and path not in existing_paths:
+        if whole and path not in existing_paths:
             return None
         async with sem:
             r = await t.call("git.get_file", {"repo": repo, "path": path, "ref": base.data["sha"]})
-        return r.data["text"] if r.ok else None
+        if r.ok:
+            return r.data["text"]
+        if path not in existing_paths and "404" in (r.error or ""):
+            return None
+        if "is larger than" in (r.error or ""):
+            return ""       # too large to compare: shown as a change of the whole file
+        # not "a new file": publishing would then replace one that nobody has compared
+        raise RuntimeError(f"{path} is in {repo}, but could not be read to compare it: {r.error}")
 
     before = dict(zip(files, await asyncio.gather(*map(current, files))))
     for i, (path, f) in enumerate(sorted(files.items()), 1):
@@ -135,6 +145,18 @@ async def assemble(ctx, repo: str | None, base_branch: str) -> dict:
             "link_report": {"broken": broken, "external": sorted(external), "checked_files": sum(
                 1 for f in files.values() if f["kind"] == "document")},
             "nav": nav_snippet(nav), "bundle_path": str(bdir)}
+
+
+async def moved_since(t, repo: str, planned: str, now: str, paths: list[str]) -> tuple[list[str], str | None]:
+    """The files of the plan that somebody changed in the docs repository after the preview was made. (files, error)"""
+    if planned == now:
+        return [], None
+    r = await t.call("git.compare", {"repo": repo, "base": planned, "head": now})
+    if not r.ok:
+        return [], r.error
+    if len(r.data["files"]) >= 300:      # GitHub names no more than 300
+        return [], "more than 300 files have changed since the preview"
+    return sorted({f["path"] for f in r.data["files"]} & set(paths)), None
 
 
 def branch_name(run_id: str) -> str:

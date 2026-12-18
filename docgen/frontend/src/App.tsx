@@ -6,12 +6,17 @@ import { GAP_VIEW, MANUAL_VIEW, Stepper } from "./components/Stepper";
 import { readStored, writeStored } from "./draft";
 import { DocsSourceContext } from "./docsSource";
 import { appSource } from "./docsSourceApp";
+import { DocsLink, openDocs } from "./components/DocsLink";
 import { DocsSite, DocsSites, type DocsRoute } from "./DocsSite";
 import { FeatureLibrary } from "./FeatureLibrary";
 import { AboutGuide } from "./AboutGuide";
 import { DeploymentGuide } from "./DeploymentGuide";
 import { Guide } from "./Guide";
 import { canWork, canWorkSomewhere, MeContext, useMe } from "./me";
+import { Brand, SwitchedOff, Where, type Level } from "./components/TopBar";
+import { ORG_TABS, OrganisationPage } from "./OrganisationPage";
+import { PLATFORM_TABS, PlatformPage } from "./PlatformPage";
+import { firstPage, MENU_TITLE, offers, type MenuKey } from "./projectMenu";
 import { PublicBar } from "./PublicBar";
 import { SignIn } from "./SignIn";
 import { UsagePage } from "./UsagePage";
@@ -42,7 +47,7 @@ import { Stage19Monitor } from "./stages/Stage19Monitor";
 import type { Me, RunSummary, StageDef, Workspace } from "./types";
 import { useRunStream } from "./useRunStream";
 
-type Page = "projects" | "pipeline" | "library" | "settings" | "docs" | "usage" | "guide" | "deployment" | "about";
+type Page = "projects" | "pipeline" | "library" | "settings" | "docs" | "usage" | "guide" | "deployment" | "about" | "organisation" | "platform";
 /** Creating without Jira: the form for a topic, or a run's result. */
 type Quick = { name: string; runId: string | null } | null;
 interface Route { wsId: string | null; page: Page; feature: string | null; quick: Quick; tab: string; docs: DocsRoute }
@@ -52,7 +57,7 @@ const NO_DOCS: DocsRoute = { feature: null, key: null, anchor: null };
 
 /**
  * The address says which project and page are open, so a refresh or a shared link comes back to the same place:
- * #projects, #new, #features, #docs, #usage, #guide, #deployment, #about, #ws-{id}, #ws-{id}/features/…, #ws-{id}/settings/{tab}, #ws-{id}/docs/{feature}/{document}/{heading}
+ * #projects, #new, #features, #docs, #organisation/{tab}, #platform/{tab}, #usage, #guide, #deployment, #about, #ws-{id}, #ws-{id}/features/…, #ws-{id}/settings/{tab}, #ws-{id}/docs/{feature}/{document}/{heading}
  */
 function readRoute(): Route {
   const [first, page, a, b, c] = window.location.hash.slice(1).split("/");
@@ -66,6 +71,8 @@ function readRoute(): Route {
   if (wsId && page === "settings") return { ...base, page: "settings", tab: TABS.some(([k]) => k === a) ? a : "general" };
   if (wsId && page === "docs") return { ...base, page: "docs", docs: { feature: a || null, key: b || null, anchor: c ? decodeURIComponent(c) : null } };
   if (first === "docs") return { ...base, page: "docs" };
+  if (first === "organisation") return { ...base, page: "organisation", tab: ORG_TABS.some(([k]) => k === page) ? page : "general" };
+  if (first === "platform") return { ...base, page: "platform", tab: PLATFORM_TABS.some(([k]) => k === page) ? page : "organisations" };
   if (first === "usage" || page === "usage") return { ...base, page: "usage" };
   if (first === "about" || page === "about") return { ...base, page: "about" };
   if (first === "deployment" || page === "deployment") return { ...base, page: "deployment" };
@@ -94,6 +101,8 @@ function writeRoute({ wsId, page, feature, quick, tab, docs }: Route): string {
   const part = page === "library" ? ["features", quick ? "new" : feature, quick?.runId]
     : page === "settings" ? ["settings", tab] : page === "docs" ? ["docs", docs.feature, docs.key, docs.anchor && encodeURIComponent(docs.anchor)] : [];
   if (page === "projects") return "#projects";
+  if (page === "organisation") return `#organisation/${tab}`;
+  if (page === "platform") return `#platform/${tab}`;
   if (!wsId && page === "docs") return "#docs";
   if (page === "guide" || page === "usage" || page === "deployment" || page === "about") return wsId ? `#ws-${wsId}/${page}` : `#${page}`;
   if (!wsId && page === "pipeline") return "#new";
@@ -117,8 +126,21 @@ export default function App() {
   if (!context) return error ? <main className="main"><div className="notice notice--error" role="alert">Cannot reach the pipeline service: {error}. Start the backend on port 8000.</div></main> : null;
   if (!context.me.user) return <Outside noAccounts={context.me.no_accounts} onDone={load} />;
   return <MeContext.Provider value={context}><DocsSourceContext.Provider value={appSource}>
-    <Shell key={context.me.mode === "password" ? context.me.user : "local"} me={context.me} />
+    {context.me.organisation?.active || (context.me.is_platform_admin && context.me.organisations.length === 0)
+      ? <Shell key={`${context.me.mode === "password" ? context.me.user : "local"} ${context.me.organisation?.id}`} me={context.me} /> : <Nowhere me={context.me} />}
   </DocsSourceContext.Provider></MeContext.Provider>;
+}
+
+/** Signed in, but there is nothing to open: no organisation, or a paused one. */
+function Nowhere({ me }: { me: Me }) {
+  return (
+    <div className="shell">
+      <header className="topbar topbar--app"><div className="topbar__rest"><Brand me={me} /><Where me={me} level={me.is_platform_admin ? "platform" : "organisation"} projects={[]} project={null} /></div>
+        <div className="topbar__account"><People workspaceId={null} /></div></header>
+      {me.is_platform_admin ? PLATFORM_TABS.map(([k]) => <PlatformPage key={k} tab={k} />) : <main className="main"><h1>{me.organisation ? `${me.organisation.name} is paused` : "You are not in an organisation"}</h1>
+        <p>{me.organisation ? "Nothing is lost. The administrator of the platform can open it again." : "Ask an administrator of your organisation to add you to it."}</p></main>}
+    </div>
+  );
 }
 
 /** What somebody without an account can open. */
@@ -185,7 +207,7 @@ function Shell({ me }: { me: Me }) {
   useEffect(() => {
     const follow = () => {
       // a footnote inside a document is not a place in the app: keep the address of the page
-      if (/^#(ws-|projects|features|new|docs$|usage$|guide$|deployment$|about$)/.test(window.location.hash)) setRoute(readRoute());
+      if (/^#(ws-|organisation|platform|projects|features|new|docs$|usage$|guide$|deployment$|about$)/.test(window.location.hash)) setRoute(readRoute());
       else setRoute((r) => ({ ...r }));
     };
     window.addEventListener("hashchange", follow);
@@ -224,6 +246,11 @@ function Shell({ me }: { me: Me }) {
     const next = run.stages.find((s) => s.status !== "completed");
     setSelected(next?.stage_no ?? 19);
   }, [run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a page beside the steps was switched off for this project: open a step instead
+  useEffect(() => {
+    if ((selected === GAP_VIEW && !offers(workspace, "gap")) || (selected === MANUAL_VIEW && !offers(workspace, "manual"))) setSelected(run?.stages.find((s) => s.status !== "completed")?.stage_no ?? 1);
+  }, [selected, workspace, run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** A project was archived or deleted: close it if it is open, and show the list. */
   async function leave(id: string) {
@@ -285,80 +312,93 @@ function Shell({ me }: { me: Me }) {
   const listed = workspaces.filter((w) => !w.archived || w.id === wsId);
   const mine = listed.filter((w) => canWork(me, w.id));
   const worksSomewhere = canWorkSomewhere(me);
-  if (wsId && !loadError && (page === "docs" || !works)) return <DocsSite key={wsId} projectId={wsId} projects={listed} route={page === "docs" ? route.docs : NO_DOCS} manage={works} account={me.mode === "password" ? <People workspaceId={wsId} /> : null} />;
+  // what the menu of this project does not offer is not opened by its address either
+  const part: MenuKey | null = !wsId ? null : !works ? "docs" : page === "library" || page === "docs" || page === "settings" || page === "pipeline" ? page : null;
+  const off = workspace && part && !offers(workspace, part) ? part : null;
+  if (wsId && !loadError && !off && (page === "docs" || !works)) return <DocsSite key={wsId} projectId={wsId} projects={listed} route={page === "docs" ? route.docs : NO_DOCS} manage={works} account={me.mode === "password" ? <People workspaceId={wsId} /> : null} />;
 
+  const ofOrganisation = page === "organisation" || page === "usage";
   const help = page === "guide" || page === "about" || page === "deployment";
-  const tab = (p: Page, text: string) => <button type="button" aria-current={page === p ? "page" : undefined} onClick={() => go({ page: p })}>{text}</button>;
+  const level: Level = page === "platform" ? "platform" : wsId && page !== "projects" && !ofOrganisation ? "project" : "organisation";
+  const tab = (p: Page, text: string, more: Partial<Route> = {}, here = page === p) => <button key={text} type="button" aria-current={here ? "page" : undefined} onClick={() => go({ page: p, ...more })}>{text}</button>;
+  const toProject = (id: string | null) => {
+    const w = workspaces.find((x) => x.id === id), stays = level === "project" && !help && page !== "projects" && offers(w, page as MenuKey);
+    if (id && !stays && page !== "usage" && firstPage(w, canWork(me, id)) === "docs") return openDocs(id);
+    setRunChoice(null);
+    go({ wsId: id, feature: null, quick: null, docs: NO_DOCS, page: id ? (stays || page === "usage" ? page : firstPage(w, canWork(me, id))) : ["library", "docs", "usage"].includes(page) ? page : "projects" });
+  };
   return (
     <div className="shell">
       <header className="topbar topbar--app">
         <div className="topbar__rest">
-        <div className="brand">
-          <span className="brand__mark" aria-hidden="true" />
-          <span>Documentation pipeline</span>
-        </div>
-        <nav className="topnav" aria-label="Main">
-          {tab("projects", "Projects")}
-          {wsId && tab("pipeline", "Pipeline")}
-          {worksSomewhere && tab("library", "Features and documents")}
-          <a href={wsId ? `#ws-${wsId}/docs` : "#docs"} aria-current={page === "docs" ? "page" : undefined}>Docs site</a>
-          {wsId && tab("settings", "Settings")}
-          {me.is_admin && tab("usage", "Usage and cost")}
-          <button type="button" aria-current={help ? "page" : undefined} onClick={() => go({ page: "guide" })}>Help</button>
-        </nav>
+        <Brand me={me} />
+        <Where me={me} level={level} projects={listed} project={wsId} onPlatform={() => go({ page: "platform", tab: "organisations", wsId: null, feature: null, quick: null })}
+          onOrganisation={() => go({ page: "projects", wsId: null, feature: null, quick: null })} onProject={toProject} />
         <div className="topbar__ws">
-          {page === "pipeline" && runId && (
+          {page === "pipeline" && runId && !off && (
             <span className={`live ${live ? "live--on" : ""}`} title={live ? "Receiving live updates" : "Reconnecting to live updates"}>
               {live ? "Live" : "Reconnecting"}
             </span>
           )}
-          {listed.length > 0 && (
-            <>
-              <label htmlFor="ws-switch" className="sr-only">Project</label>
-              <select id="ws-switch" value={wsId ?? ""} onChange={(e) => {
-                const id = e.target.value || null;
-                setRunChoice(null);
-                go({ wsId: id, feature: null, quick: null, page: id ? (page === "projects" ? "library" : page) : page === "library" || page === "docs" || page === "usage" || page === "guide" || page === "deployment" || page === "about" ? page : "projects" });
-              }}>
-                <option value="">{page === "pipeline" && !wsId ? "New project" : "All projects"}</option>
-                {listed.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-              </select>
-            </>
-          )}
-          {page === "pipeline" && runs.length > 1 && (
+          {page === "pipeline" && runs.length > 1 && !off && (
             <select className="run-switch" aria-label="Run" value={runId ?? ""} onChange={(e) => setRunChoice(e.target.value)}>
               {runs.map((r) => <option key={r.id} value={r.id}>Run {r.number}, {new Date(r.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
                 {r.first_feature ? `: ${r.first_feature.slice(0, 40)}${r.features > 1 ? ` and ${r.features - 1} more` : ""}` : ""}{r.quick ? " (without Jira)" : ""}</option>)}
             </select>
           )}
         </div>
+        <nav className="topnav" aria-label={level === "platform" ? "Platform" : level === "organisation" ? "Organisation" : "Project"}>
+          {level === "platform" ? PLATFORM_TABS.map(([k, t]) => tab("platform", t, { tab: k }, page === "platform" && route.tab === k))
+            : level === "organisation" ? <>
+              {tab("projects", "Projects", { wsId: null }, page === "projects" || page === "pipeline")}
+              {worksSomewhere && tab("library", "Features and documents", { wsId: null, feature: null, quick: null })}
+              {tab("docs", "Docs sites", { wsId: null })}
+              {me.is_admin && tab("organisation", "Organisation", { tab: "general", wsId: null }, ofOrganisation)}
+            </> : <>
+              {works && offers(workspace, "pipeline") && tab("pipeline", "Pipeline")}
+              {works && offers(workspace, "library") && tab("library", "Features and documents")}
+              {offers(workspace, "docs") && <DocsLink to={`#ws-${wsId}/docs`}>Docs site</DocsLink>}
+              {works && offers(workspace, "settings") && tab("settings", "Settings", { tab: "general" })}
+            </>}
+        </nav>
         </div>
-        <div className="topbar__account"><People workspaceId={workspace?.id ?? null} /></div>
+        <div className="topbar__account"><button type="button" className="link topbar__help" aria-current={help ? "page" : undefined} onClick={() => go({ page: "guide" })}>Help</button><People workspaceId={workspace?.id ?? null} /></div>
       </header>
-      {envChanged && <div className="notice notice--warn env-note" role="status"><code>backend/.env</code> was changed after the backend started, so the
+      {envChanged && me.is_platform_admin && <div className="notice notice--warn env-note" role="status"><code>backend/.env</code> was changed after the backend started, so the
         new values, such as tokens, are not used yet. Restart the backend.</div>}
 
       {help && !loadError && <nav className="helpnav" aria-label="Help">
         {tab("guide", "How to use")}
         {tab("about", "What it can do")}
-        {me.is_admin && tab("deployment", "Deployment")}
+        {me.is_platform_admin && tab("deployment", "Deployment")}
+      </nav>}
+
+      {ofOrganisation && me.is_admin && !loadError && <nav className="helpnav" aria-label="Organisation">
+        {ORG_TABS.map(([k, t]) => <button key={k} type="button" aria-current={page === "organisation" && route.tab === k ? "page" : undefined} onClick={() => go({ page: "organisation", tab: k })}>{t}</button>)}
+        {tab("usage", "Usage and cost")}
       </nav>}
 
       {loadError ? (
         <main className="main"><div className="notice notice--error" role="alert">{loadError}</div></main>
+      ) : off ? (
+        <SwitchedOff title={MENU_TITLE[off]} project={workspace!.name} admin={me.is_admin} />
       ) : page === "projects" ? (
         <Projects projects={workspaces} onAdd={() => { go({ wsId: null, page: "pipeline" }); setSelected(1); }} onChanged={loadWorkspaces} onDeleted={leave}
-          me={me} onOpen={(id, p) => { setRunChoice(null); go({ wsId: id, page: p, feature: null, quick: null, tab: "general" }); }} />
+          me={me} onOpen={(id, p) => { if (p === "docs") return openDocs(id); setRunChoice(null); go({ wsId: id, page: p, feature: null, quick: null, tab: "general" }); }} />
+      ) : page === "organisation" && me.is_admin ? (
+        <OrganisationPage key={route.tab} tab={route.tab} onProjects={loadWorkspaces} />
+      ) : page === "platform" && me.is_platform_admin ? (
+        <PlatformPage key={route.tab} tab={route.tab} />
       ) : page === "usage" && me.is_admin ? (
         <UsagePage projects={workspaces} project={wsId ?? ""} onProject={(id) => { setRunChoice(null); go({ wsId: id || null }); }} />
-      ) : page === "deployment" && me.is_admin ? (
+      ) : page === "deployment" && me.is_platform_admin ? (
         <DeploymentGuide />
       ) : page === "about" ? (
         <AboutGuide />
       ) : page === "guide" ? (
         <Guide />
       ) : page === "docs" ? (
-        <DocsSites projects={listed} />
+        <DocsSites projects={listed.filter((w) => offers(w, "docs"))} />
       ) : page === "settings" ? (
         workspace && <ProjectSettings key={workspace.id} project={workspace} quarters={releases} tab={route.tab} onTab={(t) => go({ tab: t })}
           onChanged={workspaceChanged} onGone={() => leave(workspace.id)} />
@@ -366,13 +406,13 @@ function Shell({ me }: { me: Me }) {
         <QuickCreate workspaces={mine} workspaceId={wsId} {...route.quick} onReview={(ws, id) => openRun(ws, id, 15)}
           onOpen={(id, name) => go({ quick: { name: name ?? "", runId: id } })} onClose={() => go({ quick: null, feature: null })} />
       ) : page === "library" ? (
-        <FeatureLibrary projects={mine} projectId={wsId} onProject={(id) => { setRunChoice(null); go({ wsId: id }); }}
+        <FeatureLibrary projects={mine.filter((w) => offers(w, "library"))} projectId={wsId} onProject={(id) => { setRunChoice(null); go({ wsId: id }); }}
           generating={run?.stages.some((s) => s.stage_no === 13 && s.status === "running") ?? false}
           selected={route.feature} onSelect={(feature) => go({ feature })} onRun={openRun}
           onQuick={(name, id, project) => go({ quick: { name, runId: id ?? null }, feature: null, ...(project ? { wsId: project } : {}) })} />
       ) : (
         <div className="layout">
-          <Stepper stages={stages} runs={run?.stages ?? null} selected={selected} onSelect={select} />
+          <Stepper hide={(["gap", "manual"] as const).filter((k) => !offers(workspace, k))} stages={stages} runs={run?.stages ?? null} selected={selected} onSelect={select} />
           <main className="main">
             {selected === 2 && runId && run?.reopened === 2 && <PutBack runId={runId} onDone={reload} />}
             {runError && <div className="notice notice--error" role="alert">{runError}</div>}
@@ -395,12 +435,12 @@ function Shell({ me }: { me: Me }) {
               <Stage02Import def={def} runId={runId} workspace={workspace} allReleases={releases} onWorkspaceChanged={workspaceChanged} stage={stageRun} events={events}
                 onChanged={reload} waitsFor={waitsFor} onGoto={select} onContinue={() => goTo(3)} onWithoutJira={() => go({ page: "library", feature: null, quick: { name: "", runId: null } })} />
             )}
-            {selected === GAP_VIEW && workspace && runId && <GapAnalysis key={runId} runId={runId} workspaceId={workspace.id} onGoto={select} onChanged={reload} onManual={() => select(MANUAL_VIEW)} />}
-            {selected === MANUAL_VIEW && workspace && runId && <UserManual key={runId} runId={runId} workspaceId={workspace.id} onSettings={() => go({ page: "settings", tab: "portals" })} />}
+            {selected === GAP_VIEW && workspace && runId && offers(workspace, "gap") && <GapAnalysis key={runId} runId={runId} workspaceId={workspace.id} onGoto={select} onChanged={reload} onManual={() => select(MANUAL_VIEW)} onTickets={() => go({ page: "settings", tab: "tickets" })} />}
+            {selected === MANUAL_VIEW && workspace && runId && offers(workspace, "manual") && <UserManual key={runId} runId={runId} workspaceId={workspace.id} onSettings={() => go({ page: "settings", tab: "portals" })} />}
             {def && workspace && runId && SCREENS[selected] && (() => {
               const Screen = SCREENS[selected];
               return <Screen key={`${runId}-${selected}`} def={def} runId={runId} stage={stageRun} events={events}
-                workspaceId={workspace.id} onChanged={reload} onContinue={() => goTo(selected + 1)} waitsFor={waitsFor} stages={run?.stages} reopened={run?.reopened}
+                workspaceId={workspace.id} integrations={workspace.enabled_integrations} onChanged={reload} onContinue={() => goTo(selected + 1)} waitsFor={waitsFor} stages={run?.stages} reopened={run?.reopened}
                 nextTitle={stages.find((s) => s.no === selected + 1)?.title}
                 onGoto={select} onRunCreated={async () => { setRunChoice(null); await loadWorkspaces(); }} />;
             })()}

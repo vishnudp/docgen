@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { has, useMe } from "../me";
+import { may, useMe } from "../me";
 import type { PublicSite, Workspace } from "../types";
 import { SiteVersions } from "./SiteVersions";
 import { useLoad } from "./useLoad";
@@ -29,7 +29,7 @@ function PublicSiteSettings({ project, changes }: { project: Workspace; /** Coun
   useEffect(() => { if (data) { setState(data); setPicked(data.documents); setAddress(data.address); } }, [data]);
   if (error) return <div className="notice notice--error" role="alert">{error}</div>;
   if (!state) return <p className="muted">Loading…</p>;
-  const may = me.mode === "local" || has(me, project.id, "admin", "documentation_lead");
+  const allowed = me.mode === "local" || may(me, project.id, "site");
   const live = state.on && !!state.published_at;
   const same = [...picked].sort().join() === [...state.documents].sort().join() && address === state.address;
   const base = new URL(state.base, window.location.origin).href;
@@ -59,13 +59,13 @@ function PublicSiteSettings({ project, changes }: { project: Workspace; /** Coun
       {!state.ready && <p className="notice notice--warn small">The reading part of the site is not built yet. Run <code>npm run build:docs</code> in the frontend folder once.</p>}
       <div className="field">
         <label htmlFor="public-address">Public address of this project</label>
-        <span className="public-address"><span className="muted">{base}</span><input id="public-address" type="text" maxLength={60} spellCheck={false} autoCapitalize="none" disabled={!may || busy} value={address}
+        <span className="public-address"><span className="muted">{base}</span><input id="public-address" type="text" maxLength={60} spellCheck={false} autoCapitalize="none" disabled={!allowed || busy} value={address}
           onChange={(e) => setAddress(e.target.value.toLowerCase().replace(/[\s_]+/g, "-"))} /></span>
-        <p className="field__hint">This address shows only this project. Other projects have their own.{live && address !== state.address && " The present address stops working when you update the site."}</p>
+        <p className="field__hint">This address shows only this project. Other projects have their own.{live && address !== state.address && " Links to the present address lead to the new one after the next update."}</p>
       </div>
       <h2 className="settings__h">Documents that everybody may read</h2>
-      {may && ready.length > 0 && <p className="small"><button type="button" className="link" disabled={busy} onClick={() => setPicked(state.types.map((t) => t.key))}>Select all</button></p>}
-      <fieldset className="bare" disabled={!may || busy}>
+      {allowed && ready.length > 0 && <p className="small"><button type="button" className="link" disabled={busy} onClick={() => setPicked(state.types.map((t) => t.key))}>Select all</button></p>}
+      <fieldset className="bare" disabled={!allowed || busy}>
         <div className="checks checks--list">
           {state.types.map((t) => (
             <label key={t.key} className="check"><input type="checkbox" checked={picked.includes(t.key)} onChange={() => setPicked((p) => (p.includes(t.key) ? p.filter((k) => k !== t.key) : [...p, t.key]))} />
@@ -73,7 +73,7 @@ function PublicSiteSettings({ project, changes }: { project: Workspace; /** Coun
         </div>
       </fieldset>
       <p className="small muted">Only approved documents appear. Key links is never public, because it only lists internal tools. Technical documents, such as the architecture, describe your internal systems to everybody.</p>
-      {may && (
+      {allowed && (
         <div className="actions actions--wrap">
           <button type="button" className="primary" disabled={busy || !state.ready || !pages || !address} onClick={() => save(true)}>
             {busy ? "Writing…" : live ? "Update the public site" : `Put ${pages} page${pages === 1 ? "" : "s"} on the public site`}</button>

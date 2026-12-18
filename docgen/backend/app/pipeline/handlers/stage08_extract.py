@@ -1,7 +1,8 @@
 """Step 8: Extract and normalize.
 
 Reads every source in the approved source baseline and turns it into citable sections (snippets) with
-headings and page numbers. Parsing (HTML, PDF, Word, OCR) runs in the process pool. A source that changed
+headings and page numbers. Parsing (HTML, PDF, Word, OCR) runs in the process pool. Scanned pages are read by
+app/pipeline/scans.py. A source that changed
 after Gate A is still read, and flagged, because Jira and Confluence cannot return an older version.
 Retrying keeps sections already extracted for this baseline and only redoes the rest.
 """
@@ -19,7 +20,21 @@ from app.domain.issues import jira_keys
 from app.domain.storage import run_dir, safe_child
 from app.domain.swagger import operations_of
 from app.models import Feature, PostmanCollection, Source, SourceDocument
+from app.pipeline import scans
 from app.pipeline.context import StageContext, StageFailed, StageOutcome
+from app.tools.base import ToolResult
+
+
+async def file_of(c, run_id: str, s: dict) -> ToolResult:
+    """The file of a source of the category "attachment": {"base64", "mime"}."""
+    if s["external_id"].startswith("upload:"):
+        path = safe_child(run_dir(run_id, "uploads"), s["external_id"][7:])
+        if not path.is_file():
+            return ToolResult(ok=False, error=f"The uploaded file {s['title']} is no longer on disk. Upload it again in step 6.")
+        return ToolResult(ok=True, data={"base64": base64.b64encode(path.read_bytes()).decode(), "mime": s.get("mime") or ""})
+    if s["external_id"].startswith("jira:"):
+        return await c.tools.call("jira.download_attachment", {"attachment_id": s["external_id"][5:]})
+    return await c.tools.call("confluence.download_attachment", {"download_path": s.get("ref") or ""})
 
 
 async def read_source(ctx: StageContext, s: dict) -> tuple[dict, str | None, bool]:
@@ -36,22 +51,12 @@ async def read_source(ctx: StageContext, s: dict) -> tuple[dict, str | None, boo
         if not r.ok:
             return {"status": "failed", "extractor": "none", "sections": [], "warnings": [r.error]}, None, r.mock
         return await w.run_cpu(ex.extract_confluence, r.data), str((r.data.get("version") or {}).get("number")), r.mock
-    if cat == "attachment" and s["external_id"].startswith("upload:"):
-        path = safe_child(run_dir(ctx.run_id, "uploads"), s["external_id"][7:])
-        if not path.is_file():
-            return {"status": "failed", "extractor": "none", "sections": [],
-                    "warnings": [f"The uploaded file {s['title']} is no longer on disk. Upload it again in step 6."]}, None, False
-        data = base64.b64encode(path.read_bytes()).decode()
-        return await w.run_cpu(ex.extract_bytes, data, s.get("mime") or "", s["title"]), s.get("version"), False
     if cat == "attachment":
-        if s["external_id"].startswith("jira:"):
-            r = await t.call("jira.download_attachment", {"attachment_id": s["external_id"][5:]})
-        else:
-            path = s.get("ref") or ""
-            r = await t.call("confluence.download_attachment", {"download_path": path})
+        r = await file_of(ctx.container, ctx.run_id, s)
         if not r.ok:
             return {"status": "failed", "extractor": "none", "sections": [], "warnings": [r.error]}, None, r.mock
         res = await w.run_cpu(ex.extract_bytes, r.data["base64"], r.data.get("mime") or s.get("mime") or "", s["title"])
+        res = await scans.complete(ctx.container, base64.b64decode(r.data["base64"]), res, lambda text: ctx.item(s["id"], s["title"], "working", text))
         return res, s.get("version"), r.mock
     return {"status": "unsupported", "extractor": "none", "sections": [],
             "warnings": [f"{s['title']} is listed as a reference; its content cannot be read here."]}, None, False
@@ -64,9 +69,10 @@ async def run(ctx: StageContext) -> StageOutcome:
         if b is None:
             raise StageFailed("There is no approved source baseline. Approve it at Gate A (step 7).")
         baseline_id, snap = b.id, b.snapshot
+        # one without text is read again: it may be a scan from before OCR was installed
         done_ids = {d.source_id or d.postman_id for d in db.scalars(select(SourceDocument).where(
             SourceDocument.run_id == ctx.run_id, SourceDocument.baseline_id == b.id,
-            SourceDocument.status.in_(("extracted", "needs_review"))))}
+            SourceDocument.status.in_(("extracted", "needs_review")))) if d.sections}
         # drop earlier failures and other baselines' output; successful ones for this baseline are kept
         for d in db.scalars(select(SourceDocument).where(SourceDocument.run_id == ctx.run_id)):
             if d.baseline_id != b.id or (d.source_id or d.postman_id) not in done_ids:
@@ -149,7 +155,7 @@ async def run(ctx: StageContext) -> StageOutcome:
                          if not any(d.feature_id == f["feature_id"] and d.sections for d in docs)]
     warnings = []
     if counts["needs_review"]:
-        warnings.append(f"{counts['needs_review']} source(s) need a check: OCR text, a scanned PDF, or content changed "
+        warnings.append(f"{counts['needs_review']} source(s) need a check: text read from a scan or image, or content changed "
                         "since Gate A.")
     if counts["failed"]:
         warnings.append(f"{counts['failed']} source(s) could not be read. Retry this step to try them again.")

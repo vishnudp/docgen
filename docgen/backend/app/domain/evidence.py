@@ -138,6 +138,8 @@ def build(db, run_id: str, feature: dict, req_snapshot: dict, source_snapshot: d
         pool = "CODE" if d.kind == "code" else "SNIP"
         for s in d.sections:
             where = f", {s['heading']}" if s["heading"] not in ("", None, d.title) else ""
+            if s.get("ocr"):
+                where += " (read from a scan)"
             items[s["id"]] = Item(s["id"], pool, f"{d.title}{where}", s["text"], f"{s['id']}: {d.title}{where}",
                                   meta={"doc": d.title, "kind": d.kind})
     a = db.scalar(select(Analysis).where(Analysis.run_id == run_id, Analysis.feature_id == fid))

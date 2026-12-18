@@ -19,6 +19,10 @@
 | Runs | When a workspace has several runs, choose the run in the header. |
 | Diagrams | Drawn as images everywhere, including documents that step 14 has not rendered yet. `npm install` now installs the Mermaid CLI that step 14 uses; it needs Chrome or Chromium. Without code repositories, Context diagrams shows which sources each requirement comes from. |
 | Caching | Model answers and tool results are kept in `backend/cache.db` and survive a restart. Unsaved input in steps 1 and 2, and the step you were on, survive a page reload. "Regenerate" asks the person first, and a model only when something has changed. |
+| Scanned PDFs | Step 8 reads scanned pages and images on the own server (English, Hindi; Tamil and Telugu can be added), and shows the page beside the text. Needs `requirements-ocr.txt` and `python -m app.ocr_setup`. |
+| Real systems | Limits of Jira, Confluence and GitHub are waited for. Step 17 stops when somebody changed the same files after the preview; step 18 shows a merge conflict. `python -m app.check_access` checks the real accounts by reading only. |
+| Tickets from the GAP analysis | Each result: create a ticket (prepared, then sent by a person), link a similar open Jira ticket, or dismiss it with a reason. Kept for the next run. Jira, or another tool through `TICKET_TOOL_*`. Migration 0022. |
+| SSO | Base only, migration 0021: no sign-in with it yet. See `docs/architecture/enterprise-readiness.md`. |
 | Speed | All sections of a document share the start of their prompt, so a local model reads the sources once. Sections that need code are not sent to the model when there is no code. Online models write sections in parallel. Steps 9 and 13 have a model choice. |
 
 ## Upgrade
@@ -246,3 +250,54 @@ The prompts, the master prompt, the sections and the checks are unchanged. Exist
 - **Code to use (optional).** A document of a product feature can be written from some of its repositories only, chosen by part such as Frontend. The choice is kept with the document. Nothing is read again. Platform topics keep their own choice.
 - **Step 6** lists the repositories of a feature by part, and ticks or unticks a whole part.
 - There is no migration.
+
+## A platform for several organisations
+
+- **Organisation** is new above the project. It has its own projects, people, connections, cache, models, limits and usage. Everything from before is in the first one, "My organisation", which can be renamed and goes on using `backend/.env`. Code: `app/tenancy.py`.
+- **Connections in the app.** Each organisation connects Jira, Confluence, GitHub, Postman and another ticketing tool itself. Tokens are encrypted (`app/secret_box.py`, new requirement `cryptography`); the key is in `backend/secrets.key`, which needs a backup of its own.
+- **Two kinds of administrator.** One of the platform adds, limits and pauses organisations and opens no project. One of an organisation has every right in its projects. The administrators from before are both.
+- **Another organisation's project is "not found"** at every address. The test for it tries every endpoint.
+- **Fixed:** a person with a role in one project could open a run of another project by adding the ID of their own project to the address. Both are checked now.
+- **Limits** for projects, people, tokens in a month and steps at the same time. Organisations take turns.
+- **PostgreSQL** can be used instead of SQLite; `python -m app.copy_database` moves the data.
+- Migration `0023`: tables `tenants` and `tenant_members`, and the organisation on projects, requests to models, audit events and sign-ins. `accounts.is_admin` is now `is_platform_admin`.
+
+## Roles and permissions that can be changed
+
+- **Organisation, Roles and permissions** is new: what each role may do, as ticks, and roles of your own. A project can differ, under Settings, People and roles.
+- **Organisation, People** shows the roles of everybody, and gives them in every project or in single ones.
+- **The server checks permissions, not roles.** At first every standard role may do exactly what it could before. Code: `app/roles.py`, `app/api/roles.py`.
+- **More is checked:** adding features from a list (step 2) now asks for a permission of its own.
+- Migration `0024`: `roles` on organisations, projects and members of an organisation. Nothing changes for anybody until somebody changes a role.
+
+## More models, added in the app
+
+- **Platform, Models** is new, and **Add another model** while an organisation is added or changed: a model in Ollama (also by downloading it), on another server of one's own, or at an online service. It can be for one organisation only.
+- **Organisation, Limits and models:** an organisation adds an online service with its own key.
+- A server of one's own and a service are asked one short question before they are saved. Keys are encrypted. Whether text may leave the server is still decided in each project.
+- Models that are listed but not installed in Ollama are marked, with a button that downloads them.
+- Migration `0025`: table `added_models`. Code: `app/llm/added.py`, `app/api/added_models.py`.
+
+## Files instead of Jira, for each feature
+
+- **Steps 2, 3 and 6:** each feature reads Jira and Confluence, or uses uploaded files only. One press changes all features.
+- **Files can be uploaded in step 3 already**, and removed again. Running step 3 again keeps them; before, files uploaded in step 6 were lost then.
+- The next run of a feature starts with the same choice and files.
+- Migration `0026`: `files_only` on entries, features and the feature list. Code: `app/domain/files_only.py`.
+
+## Organisation, project, and a menu that follows
+
+- **The top of the screen** says where you are: platform, organisation, project. The menu below belongs to that level. Help is at the top right.
+- **Platform** has pages of its own for organisations, models and administrators. Organisations are added, edited and deleted there.
+- **Organisation, General:** name, logo and address. The logo is shown in the app, on the docs sites, and on the public site after its next update. PNG, JPG and WebP; the picture is written again, so nothing hidden in the file is kept.
+- **Organisation, Menu:** items of the menu are switched off for each project, or for all. This hides pages, it does not change what people may do.
+- **Public addresses name the organisation and the project** as soon as there are two organisations. With one they stay as they are. Earlier addresses, also those of a project whose address was changed, lead to the present one.
+- The address of a project must be free within its organisation only.
+- Migration `0027`: `address`, `logo` and `logo_mark` on organisations, `menu_off` on projects. Nothing changes for what is there. Code: `app/domain/logo.py`, `app/domain/project_menu.py`, `app/domain/public_site.py`.
+
+## Clearer top line, docs site in its own window, plan for the pilot
+
+- **The top line names each level:** "Platform", "Organisation" and "Project" stand above the choices. The level you are on is highlighted. Without a project it says "Choose a project".
+- **The docs site opens in a new window**, from the menu, the project list, the features and the list of docs sites. The page you work on stays open. Links with ↗ do this.
+- **Enterprise readiness** has the plan from the pilot to enterprise use, with a checklist for the approvers: `docs/architecture/enterprise-readiness.md`.
+- Code: `frontend/src/components/DocsLink.tsx`, `frontend/src/components/TopBar.tsx`. No migration.

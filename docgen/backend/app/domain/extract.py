@@ -1,6 +1,7 @@
 """Step 8 extractors. Pure top-level functions so they run in the process pool.
 
-Every extractor returns {"status", "extractor", "sections": [{"heading", "text", "page"}], "warnings"}.
+Every extractor returns {"status", "extractor", "sections": [{"heading", "text", "page"}], "warnings"}. `extract_bytes` adds
+"scanned", the pages that have to be read from their picture (app/pipeline/scans.py). Their sections have "ocr", the confidence.
 Sections keep headings and page numbers so later citations point to a precise place.
 """
 from __future__ import annotations
@@ -13,7 +14,10 @@ import subprocess
 import tempfile
 from html.parser import HTMLParser
 
+from app.domain import ocr
+
 MAX_SNIPPET = 1500
+NO_TEXT = "No readable text was found."
 BLOCK_TAGS = {"p", "li", "tr", "div", "br", "td", "th", "pre", "blockquote"}
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 
@@ -106,7 +110,7 @@ def ok(extractor: str, sections: list[dict], warnings: list[str] | None = None, 
     secs = split_long([s for s in sections if s["text"].strip()])
     if not secs:
         return {"status": "needs_review", "extractor": extractor, "sections": [],
-                "warnings": (warnings or []) + ["No readable text was found."]}
+                "warnings": (warnings or []) + [NO_TEXT]}
     return {"status": status, "extractor": extractor, "sections": secs, "warnings": warnings or []}
 
 
@@ -161,10 +165,12 @@ def _pdf(data: bytes) -> dict:
     reader = PdfReader(io.BytesIO(data))
     secs = [{"heading": f"Page {i}", "text": _clean(p.extract_text() or ""), "page": i}
             for i, p in enumerate(reader.pages, 1)]
-    warn = []
-    if not any(s["text"] for s in secs):
-        warn.append("The PDF has no text layer (probably scanned). OCR of PDFs is not enabled; check it manually.")
-    return ok("pypdf", secs, warn)
+    if ocr.installed():
+        scanned = ocr.pages_to_read(data, [s["text"] for s in secs])
+    else:       # without the tools only a page without any text can be told
+        scanned = [s["page"] for s in secs if not s["text"]] if not any(s["text"] for s in secs) else []
+    # read by app/pipeline/scans.py, a few pages at a time. A text layer that is no text is not used
+    return {**ok("pypdf", [s for s in secs if not ocr.garbled(s["text"])]), "scanned": scanned}
 
 
 def _docx(data: bytes) -> dict:
@@ -184,6 +190,8 @@ def _docx(data: bytes) -> dict:
 
 
 def _image(data: bytes, name: str) -> dict:
+    if ocr.installed():
+        return {"status": "needs_review", "extractor": "none", "sections": [], "warnings": [], "scanned": [1], "is_pdf": False}
     exe = shutil.which("tesseract")
     if not exe:
         return {"status": "unsupported", "extractor": "none", "sections": [],

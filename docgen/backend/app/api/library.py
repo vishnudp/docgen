@@ -21,7 +21,7 @@ from app.container import Container
 from app.domain import catalog, master, menu
 from app.domain.docsite import slug
 from app.domain.features import issue_fields
-from app.domain.project import for_run
+from app.domain.project import container_for, for_run
 from app.domain.runs import new_run, quick_run
 from app.domain.storage import run_dir
 from app.imports.parser import clean_name, parse_and_merge
@@ -32,16 +32,15 @@ from app.pipeline.autopilot import REVIEW, job_key, run_quick
 from app.pipeline.executor import execute_stage
 from app.pipeline.handlers.stage02_import import jira_hosts
 from app.pipeline.handlers.stage13_generate import refresh_overview
-from app.roles import EDIT_ROLES, require
+from app.roles import require
 
 router = APIRouter(prefix="/api/library", tags=["feature master and documents"])
-DELETE_ROLES = {"admin", "documentation_lead"}
 
 
 def _can_edit(db: Session, ws_id: str, actor: str) -> None:
     if db.get(Workspace, ws_id) is None:
         raise HTTPException(404, "Project not found.")
-    require(db, ws_id, actor, EDIT_ROLES, "change the feature list")
+    require(db, ws_id, actor, "work", "change the feature list")
 
 
 def _get(db: Session, mid: str) -> MasterFeature:
@@ -62,7 +61,7 @@ def list_features(request: Request, workspace_id: str | None = None, db: Session
     runs = dict(db.execute(select(Feature.master_id, func.count(Feature.run_id.distinct())).group_by(Feature.master_id)).all())
     out = []
     q = select(MasterFeature).order_by(MasterFeature.name)
-    for m in db.scalars(q.where(MasterFeature.workspace_id == workspace_id) if workspace_id else q if mine is None else q.where(MasterFeature.workspace_id.in_(mine))):
+    for m in db.scalars(q.where(MasterFeature.workspace_id == workspace_id) if workspace_id else q.where(MasterFeature.workspace_id.in_(mine))):
         n_docs, n_versions, at = docs.get(m.id, (0, 0, None))
         out.append({**{k: getattr(m, k) for k in ("id", "workspace_id", "name", "category", "jira_key", "jira_issues", "releases", "parent_id", "position", "created_by", "created_at")},
                     "documents": n_docs, "versions": n_versions, "latest_at": at, "runs": runs.get(m.id, 0)})
@@ -80,6 +79,7 @@ async def add_features(body: MasterIn, db: Session = Depends(get_db), c: Contain
                        actor: str = Depends(get_actor)):
     """Add features, one per line. Product features can be a name, a Jira key or a Jira link."""
     _can_edit(db, body.workspace_id, actor)
+    c = container_for(c, db.get(Workspace, body.workspace_id))       # the project is named in the body, so it can be one of another organisation of this person
     added, skipped = [], []
     if body.category == "other":
         items = [(line, clean_name(line), None, None) for line in body.lines if line.strip()]
@@ -220,7 +220,7 @@ def delete_documents(body: IdsIn, db: Session = Depends(get_db), actor: str = De
     """Delete document versions for good. Pages already published to the docs site are not touched."""
     rows = _versions(db, body.ids)
     for run_id in {v.run_id for v in rows}:
-        require(db, run_id, actor, DELETE_ROLES, "delete documents")
+        require(db, run_id, actor, "delete_documents", "delete documents")
         busy = db.scalar(select(StageRun.stage_no).where(StageRun.run_id == run_id, StageRun.stage_no >= 13,
                                                          StageRun.status == "running"))
         if busy:
@@ -270,8 +270,8 @@ def _again(db: Session, c: Container, body: AgainIn, actor: str) -> tuple[dict[s
     skipped = []
     for v in rows:
         ws_id = db.get(PipelineRun, v.run_id).workspace_id
-        require(db, ws_id, actor, EDIT_ROLES, "write documents")
-        check_model(db, c, ws_id, body.model)
+        require(db, ws_id, actor, "work", "write documents")
+        check_model(db, container_for(c, db.get(Workspace, ws_id)), ws_id, body.model)
         b = base_of(db, v.master_id) if v.master_id else None
         if v.code == catalog.MANUAL_UI:
             skipped.append({"title": v.title, "why": "It is made from the screens of the portal. Create it again on its own page, beside the steps."})
@@ -318,7 +318,7 @@ async def regenerate_documents(body: AgainIn, db: Session = Depends(get_db), c: 
 @router.post("/documents/zip")
 def zip_documents(body: IdsIn, request: Request, db: Session = Depends(get_db)):
     mine = workable(request)
-    rows = [v for v in _versions(db, body.ids) if mine is None or db.get(PipelineRun, v.run_id).workspace_id in mine]
+    rows = [v for v in _versions(db, body.ids) if db.get(PipelineRun, v.run_id).workspace_id in mine]
     if not rows:
         raise HTTPException(404, "These documents no longer exist.")
     buf, written = io.BytesIO(), set()
@@ -352,7 +352,8 @@ async def create_documents(body: NewRunIn, db: Session = Depends(get_db), c: Con
     """Start a run for these features at step 5, where their documents are chosen."""
     if db.get(Workspace, body.workspace_id) is None:
         raise HTTPException(404, "Project not found.")
-    require(db, body.workspace_id, actor, EDIT_ROLES, "create documents")
+    require(db, body.workspace_id, actor, "work", "create documents")
+    c = container_for(c, db.get(Workspace, body.workspace_id))
     masters = [_get(db, i) for i in dict.fromkeys(body.feature_ids)]
     if any(m.workspace_id != body.workspace_id for m in masters):
         raise HTTPException(422, "A chosen feature belongs to another project.")
@@ -408,7 +409,8 @@ async def create_without_jira(body: QuickIn, db: Session = Depends(get_db), c: C
     Everything is checked first; then the run goes through to finished drafts without further questions."""
     if db.get(Workspace, body.workspace_id) is None:
         raise HTTPException(404, "Project not found.")
-    require(db, body.workspace_id, actor, EDIT_ROLES, "create documents")
+    require(db, body.workspace_id, actor, "work", "create documents")
+    c = container_for(c, db.get(Workspace, body.workspace_id))
     name, notes = clean_name(body.name), body.notes.strip()
     links = list(dict.fromkeys(x.strip() for x in body.links if x.strip()))
     cat = catalog.for_workspace(db, body.workspace_id)
@@ -438,8 +440,8 @@ async def create_without_jira(body: QuickIn, db: Session = Depends(get_db), c: C
         if r.mock:
             example.append(r.full_name)
     if example and not c.settings.use_mock_integrations and not body.allow_example:
-        problems.append(f"GitHub is not connected, so the code of {', '.join(example)} cannot be read. Set GITHUB_TOKEN in backend/.env and "
-                        "restart the backend, or tick the box to try it with made-up example code.")
+        problems.append(f"GitHub is not connected, so the code of {', '.join(example)} cannot be read. Connect GitHub under Organisation, "
+                        "or tick the box to try it with made-up example code.")
     sources: dict[tuple, Source] = {}
     for link in links:
         try:
@@ -518,7 +520,7 @@ def get_quick(run_id: str, db: Session = Depends(get_db), c: Container = Depends
 async def resume_quick(run_id: str, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Try again from the step that stopped. Documents that failed the checks are written again, the others are kept."""
     run = _quick(db, run_id)
-    require(db, run_id, actor, EDIT_ROLES, "create documents")
+    require(db, run_id, actor, "work", "create documents")
     if _quick_out(c, run)["status"] != "stopped":
         raise HTTPException(409, "These documents are already finished or being worked on.")
     only, check = None, engine.get_stage(db, run_id, 14)

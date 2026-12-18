@@ -13,19 +13,19 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_actor, get_container, get_db
 from app.container import Container
-from app.domain import swagger
+from app.domain import files_only, swagger
 from app.domain.branches import branch_dates, choose, feature_terms, list_branches, rank
 from app.domain.features import in_scope, label
 from app.domain.issues import jira_keys
 from app.domain.postman import redact_collection, summarize, uid_from_url, unwrap
 from app.domain.project import for_run
 from app.domain.storage import run_dir
-from app.models import (FeatureRepo, MissingSourceAck, PipelineRun, PostmanCollection, Repository, Source, StageRun,
+from app.models import (Feature, FeatureRepo, MissingSourceAck, PipelineRun, PostmanCollection, Repository, Source, StageRun,
                         Workspace)
 from app.pipeline import engine
 from app.pipeline.handlers.stage06_sources import confluence_page_id, doc_type_of, link_repositories
 from app.pipeline.validators import feature_expectations
-from app.roles import EDIT_ROLES, require
+from app.roles import require
 
 router = APIRouter(prefix="/api", tags=["step 6: sources"])
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
@@ -40,7 +40,7 @@ def _run(db: Session, run_id: str) -> PipelineRun:
 
 def _editable(db: Session, run_id: str, actor: str) -> PipelineRun:
     run = _run(db, run_id)
-    require(db, run_id, actor, EDIT_ROLES, "change sources")
+    require(db, run_id, actor, "work", "change sources")
     try:
         engine.require_status(db, run_id, 6, "awaiting_review")
     except engine.EngineError as e:
@@ -104,7 +104,7 @@ async def add_repo(ws_id: str, body: RepoIn, db: Session = Depends(get_db), c: C
                    actor: str = Depends(get_actor)):
     if db.get(Workspace, ws_id) is None:
         raise HTTPException(404, "Project not found.")
-    require(db, ws_id, actor, {"admin", "documentation_lead", "technical_reviewer"}, "add repositories")
+    require(db, ws_id, actor, "repositories", "add repositories")
     if db.scalar(select(Repository).where(Repository.workspace_id == ws_id, Repository.full_name == body.full_name)):
         raise HTTPException(409, f"{body.full_name} is already in the list.")
     info = await c.tools.call("git.get_repo", {"repo": body.full_name})
@@ -125,7 +125,7 @@ async def add_repos(ws_id: str, body: RepoBulkIn, db: Session = Depends(get_db),
     """Add several repositories of one kind. Lines that cannot be added are returned with the reason."""
     if db.get(Workspace, ws_id) is None:
         raise HTTPException(404, "Project not found.")
-    require(db, ws_id, actor, {"admin", "documentation_lead", "technical_reviewer"}, "add repositories")
+    require(db, ws_id, actor, "repositories", "add repositories")
     have = {r.full_name.casefold(): r.kind for r in db.scalars(select(Repository).where(Repository.workspace_id == ws_id))}
     names, skipped = [], []
     for link in dict.fromkeys(x.strip() for x in body.links if x.strip()):
@@ -155,7 +155,7 @@ async def add_repos(ws_id: str, body: RepoBulkIn, db: Session = Depends(get_db),
 
 @router.delete("/workspaces/{ws_id}/repositories/{repo_id}")
 def delete_repo(ws_id: str, repo_id: str, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
-    require(db, ws_id, actor, {"admin", "documentation_lead"}, "remove repositories")
+    require(db, ws_id, actor, "settings", "remove repositories")
     r = db.get(Repository, repo_id)
     if r is None or r.workspace_id != ws_id:
         raise HTTPException(404, "Repository not found.")
@@ -183,8 +183,8 @@ async def _head(c: Container, repo: str, branch: str) -> dict:
     """The branch's latest commit, or a 422 that says why the branch cannot be used."""
     cm = await c.tools.call("git.get_commit", {"repo": repo, "ref": branch})
     if not cm.ok:
-        raise HTTPException(422, f"{repo}: GitHub is not connected, so only example branches exist. Set GITHUB_TOKEN in "
-                                 "backend/.env and restart the backend to use your own." if cm.mock else
+        raise HTTPException(422, f"{repo}: GitHub is not connected, so only example branches exist. Connect it "
+                                 "under Organisation to use your own." if cm.mock else
                             f"Branch {branch} could not be read in {repo}: {cm.error}")
     return cm.data
 
@@ -199,7 +199,7 @@ async def set_repo_branch(run_id: str, repo_id: str, body: RepoBranchIn, db: Ses
     """Set the branch of a repository for every feature. It is kept for later discoveries. Features whose branch
     was chosen individually keep it."""
     run = _run(db, run_id)
-    require(db, run_id, actor, EDIT_ROLES, "change sources")
+    require(db, run_id, actor, "work", "change sources")
     try:
         engine.require_status(db, run_id, 6, "awaiting_review", "ready", "failed", "stale", "locked")
     except engine.EngineError as e:
@@ -251,7 +251,7 @@ def sources(run_id: str, db: Session = Depends(get_db)):
                 "id", "included", "mapping", "mapping_reason", "candidates", "selected_branch", "selected_sha",
                 "commit_date", "selection_method", "rationale", "needs_choice")}})
         pms = db.scalars(select(PostmanCollection).where(PostmanCollection.feature_id == f.id)).all()
-        out.append({"feature": {"id": f.id, "label": label(f), "documents": f.documents, "jira_key": f.jira_key},
+        out.append({"feature": {"id": f.id, "label": label(f), "documents": f.documents, "jira_key": f.jira_key, "files_only": f.files_only},
                     "sources": [_src(s) for s in srcs], "repositories": repos,
                     "postman": [_pm(p) for p in pms], "expectations": feature_expectations(db, run_id, f)})
     return {"features": out, "shared_postman": [_pm(p) for p in shared]}
@@ -394,6 +394,18 @@ async def add_sources(run_id: str, fid: str, body: ManualSourcesIn, db: Session 
     return {"added": added, "skipped": skipped}
 
 
+def _files_editable(db: Session, run_id: str, fid: str, actor: str) -> None:
+    """Files can be added as soon as the features are known: in step 3, or in step 6."""
+    _run(db, run_id)
+    if engine.get_stage(db, run_id, 3).status != "awaiting_review":
+        _editable(db, run_id, actor)
+        return _feature(db, run_id, fid)
+    require(db, run_id, actor, "work", "add files")
+    f = db.get(Feature, fid)
+    if f is None or f.run_id != run_id or f.resolution == "excluded":
+        raise HTTPException(404, "Feature not found in this run.")
+
+
 MAX_UPLOAD = 20 * 1024 * 1024
 UPLOAD_TYPES = {"pdf": "application/pdf", "txt": "text/plain", "md": "text/markdown", "html": "text/html",
                 "htm": "text/html", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
@@ -403,9 +415,8 @@ UPLOAD_TYPES = {"pdf": "application/pdf", "txt": "text/plain", "md": "text/markd
 @router.post("/runs/{run_id}/features/{fid}/source-files", status_code=201)
 async def upload_source(run_id: str, fid: str, request: Request, name: str = Query(min_length=3, max_length=300),
                         doc_type: DocType | None = None, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
-    """Add a document file. The request body is the file itself."""
-    _editable(db, run_id, actor)
-    _feature(db, run_id, fid)
+    """Add a document file, in step 3 or in step 6. The request body is the file itself."""
+    _files_editable(db, run_id, fid, actor)
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext not in UPLOAD_TYPES:
         raise HTTPException(422, f"{name}: this format cannot be read. Use PDF, Word (.docx), text, Markdown, HTML or an image.")
@@ -429,6 +440,19 @@ async def upload_source(run_id: str, fid: str, request: Request, name: str = Que
     engine.audit(db, "source.uploaded", run_id=run_id, actor=actor, feature_id=fid, ref=name, sha256=digest)
     db.commit()
     return _src(s)
+
+
+@router.delete("/runs/{run_id}/features/{fid}/source-files/{sid}")
+def remove_file(run_id: str, fid: str, sid: str, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
+    """Take an uploaded file out of the feature. An approved baseline may still need it, so it stays in the storage of the run."""
+    _files_editable(db, run_id, fid, actor)
+    s = db.get(Source, sid)
+    if s is None or s.feature_id != fid or not files_only.is_upload(s):
+        raise HTTPException(404, "File not found.")
+    engine.audit(db, "source.removed", run_id=run_id, actor=actor, feature_id=fid, ref=s.title)
+    db.delete(s)
+    db.commit()
+    return {"removed": sid}
 
 
 class RepoChoiceIn(BaseModel):

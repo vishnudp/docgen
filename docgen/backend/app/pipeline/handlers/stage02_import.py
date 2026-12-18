@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy import delete, select
 
+from app.domain.files_only import is_remembered, remembered
 from app.imports.parser import (Entry, apply_similar, merge_items, name_index, parse_items, similar_pairs,
                                 stats_for)
 from app.models import ImportBatch, ImportEntry
@@ -104,10 +105,11 @@ async def run(ctx: StageContext) -> StageOutcome:
         with c.session_factory() as db:
             db.execute(delete(ImportEntry).where(ImportEntry.batch_id == batch_id))
             db.commit()
+            known = remembered(db, ctx.workspace["id"])
         for i in range(0, len(entries), SAVE_CHUNK):
             part = entries[i:i + SAVE_CHUNK]
             with c.session_factory() as db:
-                db.add_all(ImportEntry(batch_id=batch_id, **asdict(e)) for e in part)
+                db.add_all(ImportEntry(batch_id=batch_id, files_only=bool(options.get("files_only")) or is_remembered(known, e.jira_key, e.name), **asdict(e)) for e in part)
                 db.commit()
             saved = i + len(part)
             ctx.progress(f"Saved {saved} of {len(entries)} entries", pct=78 + 20 * saved / len(entries))

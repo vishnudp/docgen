@@ -2,9 +2,11 @@
 .env
 *.db
 *.db-*
+secrets.key
 backend/storage/
 backend/public_site/
 backend/playwright-sign-ins/
+backend/ocr-models/
 # dependencies and generated files
 .venv/
 node_modules/

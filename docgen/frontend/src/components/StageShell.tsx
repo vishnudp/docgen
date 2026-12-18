@@ -6,6 +6,8 @@ import { Regenerate } from "./Regenerate";
 import { ProgressPanel } from "./ProgressPanel";
 
 export interface StepProps {
+  /** What is switched on in the project: jira, confluence, github. */
+  integrations: string[];
   def: StageDef;
   runId: string;
   stage: StageRun | undefined;

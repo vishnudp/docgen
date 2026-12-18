@@ -7,6 +7,8 @@ from sqlalchemy import select
 
 from app.main import create_app
 from app.models import StageEvent
+from app.pipeline.handlers import stage17_publish
+from app.tools import mock_code
 from tests.flow import approve, start, to_gate_b
 
 
@@ -16,7 +18,7 @@ def doc(client, run_id, label, code):
     return client.get(f"/api/runs/{run_id}/documents/{d['id']}").json()
 
 
-def test_steps_11_to_21(make_container):
+def test_steps_11_to_21(make_container, monkeypatch):
     with TestClient(create_app(make_container())) as client:
         run_id, ws_id = to_gate_b(client)
 
@@ -126,8 +128,23 @@ def test_steps_11_to_21(make_container):
                                                              "roles": ["technical_reviewer"]})
         assert client.post(f"/api/runs/{run_id}/gates/17/decision", json={"decision": "approve"},
                            headers={"X-User": "ravi"}).status_code == 403
-        approve(client, run_id, 17)
         from tests.test_stage1_api import wait_for
+        # somebody changed a file in the docs repository after the preview: nothing is published, and the steps it names work
+        real = stage17_publish.moved_since
+
+        async def moved(*_):
+            return ["features/event-hub/srs.md"], None
+        monkeypatch.setattr(stage17_publish, "moved_since", moved)
+        approve(client, run_id, 17)
+        st = wait_for(client, run_id, 17, timeout=60)
+        assert st["status"] == "failed" and "features/event-hub/srs.md" in st["error"] and "Nothing was published" in st["error"]
+        assert mock_code.STATE["refs"] == {} and mock_code.STATE["prs"] == {}
+        monkeypatch.setattr(stage17_publish, "moved_since", real)
+        r = client.post(f"/api/runs/{run_id}/stages/16/reopen")
+        assert r.status_code == 200, r.text
+        assert start(client, run_id, 16)["status"] == "completed"
+        assert start(client, run_id, 17)["status"] == "awaiting_review"
+        approve(client, run_id, 17)
         st = wait_for(client, run_id, 17, timeout=60)
         assert st["status"] == "completed", st
         assert st["output"]["pr_url"].startswith("https://github.com/mock-org/igot-docs/pull/")

@@ -3,7 +3,7 @@
 **What it can do:** [a short overview](frontend/src/guide/what-it-can-do.md). **How to use the app:** open "Help" in its menu, or read [the guide](frontend/src/guide/how-to-use.md). **How it is built:** [architecture](docs/architecture/architecture.md), with requirements, context diagrams, HLD and LLD.
 
 A React (Vite + TypeScript) UI and a Python (FastAPI) backend for the 19-step documentation workflow.
-All 19 steps are implemented. GAP analysis and Playwright are optional parts beside them.
+All 19 steps are implemented. GAP analysis and Playwright are optional parts beside them. Each feature reads Jira and Confluence, or only files that people upload. From a GAP result, a person can send a ticket to Jira or another tool (Settings, Tickets).
 
 ## Run it
 
@@ -85,8 +85,12 @@ Put a web server with https in front of port 8000. Point a second address at the
 
 ### People, roles and permissions
 
-1. The first administrator comes from `create_admin`. Log in and open a project, **Settings**, **People and roles**.
-2. Create an account for each person, then add the person to the project with a role.
+1. The first administrator comes from `create_admin`. This person is administrator of the platform and of the first organisation.
+2. Under **Organisation**, **People**, create an account for each person. Press **Roles** beside the name to give the person roles, in every project or in single ones.
+3. Under **Organisation**, **General**, set the name, the logo and the address of the organisation. Under **Menu**, switch off what a project does not need (`app/domain/project_menu.py`). This hides pages; it is no protection.
+4. Under **Organisation**, **Roles and permissions**, change what a role may do or add your own. A project can differ, under its **Settings**, **People and roles**.
+
+The standard roles:
 
 | Role | May |
 |---|---|
@@ -94,9 +98,14 @@ Put a web server with https in front of port 8000. Point a second address at the
 | Technical reviewer, Product reviewer | Work in the pipeline, write documents, approve in their own steps |
 | Documentation lead | The same, approve everything, change settings, release documents to the public site, publish |
 | Administrator of the project | Everything in the project, with its people |
-| Administrator of the installation | Everything in every project, accounts, new projects |
+| Administrator of the organisation | Everything in every project of the organisation, its accounts, connections, usage, new projects |
+| Administrator of the platform | Adds, edits, limits, pauses and deletes organisations. Opens no project of an organisation they do not belong to |
 
-The table on that page shows every permission. The backend checks each request, so hiding a button is not the protection. Somebody who is not in a project does not learn that it exists.
+The backend checks each request against these tables (`app/roles.py`), so hiding a button is not the protection. Somebody who is not in a project does not learn that it exists.
+
+### Several organisations
+
+One installation serves several organisations, each with its own projects, people, connections, cache, models and limits (`app/tenancy.py`). Everything from before belongs to the first one, which alone uses the tokens of `backend/.env`. The others enter theirs under **Organisation**, **Connections**; they are kept encrypted, with the key in `backend/secrets.key`. Models can be added in the app too, under **Platform**, **Models** (Ollama, a server of your own, an online service), and an online service with its own key under **Organisation**, **Limits and models** (`app/llm/added.py`); those of `app/llm/llm_config.yaml` stay. **Back up that file apart from the database.** How to add organisations, and how to move to PostgreSQL, is in the app under **Help**, **Deployment**.
 
 ### The public site
 
@@ -106,9 +115,9 @@ Open **Settings**, **Docs site**, choose the document types and press the button
 
 **Confluence.** Off until it is allowed in **Settings**, **Confluence**, where the space and an optional parent page are chosen. A person then writes one chosen version of a document at a time (`app/domain/confluence_pages.py`). The account in `CONFLUENCE_EMAIL` needs permission to add pages and attachments in that space. A classic API token has the rights of its account; a token with scopes also needs the scopes to write pages and attachments. Diagrams are attached as PNG files, drawn with the Mermaid CLI of the frontend. Pages written by the app are never used as sources in step 6.
 
-Each project has its own public address, for example `https://docs.example.com/igot/`, which you set on the same page. It shows only that project, and nothing there names another one. The page above, `https://docs.example.com/`, leads to the project when there is only one, and otherwise asks for the full link. With Docker, set `PUBLIC_SITE_URL=https://docs.example.com` when you start it, so that the settings show the right links.
+Each project has its own public address, for example `https://docs.example.com/igot/`, which you set on the same page. It shows only that project, and nothing there names another one. The page above, `https://docs.example.com/`, leads to the project when there is only one, and otherwise asks for the full link. As soon as there is a second organisation, the address names both: `https://docs.example.com/<organisation>/<project>/`. Addresses that were used before lead to the present one (`public_site/moved.json`). The logo of the organisation is shown at the top after the next update of the site. With Docker, set `PUBLIC_SITE_URL=https://docs.example.com` when you start it, so that the settings show the right links.
 
-A project can also have its own domain: let the web server show the folder `current/<address>` there. Or use **Download the site (.zip)** for any static hosting such as GitHub Pages or S3.
+A project can also have its own domain: let the web server show the folder `current/<project>` there, or `current/<organisation>/<project>` when there are several organisations. Or use **Download the site (.zip)** for any static hosting such as GitHub Pages or S3.
 
 ## Playwright
 
@@ -170,7 +179,7 @@ An overview has 30 sections that a model writes, a feature with all documents ab
 
 ## Usage, cost and Langfuse
 
-Every request to a model is recorded in `llm_calls` with its tokens, what it was for (feature, document, section) and the version it helped to write. The page "Usage and cost" (`#usage`) reads only these records. With `AUTH_MODE=password` it is for administrators of the installation.
+Every request to a model is recorded in `llm_calls` with its tokens, what it was for (feature, document, section) and the version it helped to write. The page "Usage and cost" (`#usage`) reads only these records. With `AUTH_MODE=password` it is for administrators of the organisation and shows that organisation only.
 
 * **Counting** (`app/llm/usage.py`): the numbers that Ollama, OpenAI-compatible services and Anthropic return. Rovo returns none, so its requests are estimated at 4 characters a token and marked.
 * **Requests from before migration `0019_token_usage`** have no count. `python -m app.usage_backfill` in `backend/` reads the exact numbers from Ollama's log (Linux, Ollama as a service). It can run more than once and guesses nothing.
@@ -192,6 +201,10 @@ Every request to a model is recorded in `llm_calls` with its tokens, what it was
 
 | Concern | Location | Notes |
 |---|---|---|
+| Models added in the app | `app/llm/added.py`, `app/api/added_models.py` | For the platform or one organisation. Put behind the routes of the file; keys encrypted. |
+| Uploaded files instead of Jira | `app/domain/files_only.py` | For each feature or all, in steps 2, 3 and 6. Kept on the feature for later runs. |
+| Logo, menu of a project | `app/domain/logo.py`, `app/domain/project_menu.py` | An uploaded picture is read and written again as PNG. The menu decides what is shown, never what is allowed. |
+| Roles and permissions | `app/roles.py`, `app/api/roles.py` | Endpoints ask for a permission, never for a role. |
 | Model routing (local + online on demand) | `app/llm/llm_config.yaml`, `app/llm/router.py` | Routes are fallback chains. `model_override` picks a model per run. Online models require workspace consent and a non-restricted data classification. |
 | Providers | `app/llm/providers/` | Ollama, any OpenAI-compatible endpoint, Anthropic. |
 | JSON prompts | `app/prompts/templates/*.json` | Versioned. `_base_guardrails.json` is prepended to every prompt. |
@@ -205,4 +218,6 @@ Every request to a model is recorded in `llm_calls` with its tokens, what it was
 
 * The database is brought up to date by Alembic migrations when the app starts. Make a backup of it before an update.
 * Jobs run in-process. For several API replicas, swap `app/pipeline/jobs.py` for Celery/RQ/Arq; the engine already persists state.
-* Accounts have a user name and a password. Sign-in with the organisation's SSO is not built in.
+* Accounts have a user name and a password. Sign-in with the organisation's SSO is prepared, but cannot be used yet.
+* The app is ready for a pilot. The checklist for its approval, and the work for enterprise use after it, are in [enterprise readiness](docs/architecture/enterprise-readiness.md).
+* Scanned PDF files and images are read when OCR is installed: `pip install -r requirements-ocr.txt && python -m app.ocr_setup` in `backend` (part of the Docker image).

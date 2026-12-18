@@ -15,7 +15,7 @@ flowchart LR
 
 ## Step by step, with pictures
 
-Follow the orange numbers in each picture, in the direction of the arrows. The strip above each picture shows where you are: green is done, orange is now. The pictures show a demo project with made-up data.
+Follow the orange numbers in each picture, in the direction of the arrows. The strip above each picture shows where you are: green is done, orange is now. The pictures show a demo project with made-up data. In a few of them, about the user manual with Playwright, the menu at the top looks older than in your app.
 
 ### Step 1. Create the project
 
@@ -47,6 +47,8 @@ Open **Features and documents** in the menu.
 2. Choose the quarter.
 3. Tick the features.
 4. Press **Create documents**. A new run opens at step 5 of the pipeline.
+
+> **No Jira for some features, or for all of them?** See [Use files instead of Jira](#use-files-instead-of-jira).
 
 **➜ Next: choose the documents for these features.**
 
@@ -81,6 +83,7 @@ Open **Features and documents** in the menu.
 1. Paste the link of a repository under its kind, such as frontend or backend.
 2. Press **Add repository**. With **Set branch** you can choose another branch.
 3. Press **Discover sources**. The app looks for documents in Jira and Confluence.
+4. To use your own files for a feature instead, open the feature, choose **Uploaded files only** beside **Read from**, and press **Upload files**.
 
 **Then, check what was found.** This decides how good the documents will be.
 
@@ -181,7 +184,7 @@ Open **Features and documents** in the menu.
 
 1. Tick the documents.
 2. Press **Show selected in the docs site**.
-3. Press **Open docs site**.
+3. Press **Open docs site**. It opens in a new window, so your list stays open.
 
 This is what readers see:
 
@@ -208,6 +211,18 @@ When it has finished, you see the results in groups:
 ![The result of a GAP analysis](img/10b-gap-result.webp)
 
 Open a group to see each requirement and the code that was found. Check the results in the code before you rely on them.
+
+Then decide for each result what happens with it:
+
+![The three buttons under a result](img/10c-actions.webp)
+
+- **Create ticket** prepares a ticket. You read it, change it and send it.
+- **Link existing ticket** shows open Jira tickets about the same subject.
+- **Dismiss / false positive** takes the result out of the gaps, with your reason.
+
+![A prepared ticket](img/10d-ticket.webp)
+
+Before the first ticket, an administrator or a documentation lead chooses the tool in **Settings**, **Tickets**. More under [GAP analysis](#gap-analysis-is-it-in-the-code).
 
 **➜ Next, if you want: add a user manual with pictures of the real screens.**
 
@@ -259,21 +274,64 @@ This is a part of the manual:
 
 **✔ Done.** The rest of this page explains each part in more detail.
 
+## Use files instead of Jira
+
+For each feature you decide whether its documents come from Jira and Confluence, or from files that you upload. Some features can use files while the others use Jira. You can also switch all of them at once.
+
+> Did you start from **Features and documents**? Then the run begins at step 5. Make the choice in step 6, and upload the files there.
+
+1. **In step 2,** save the list of features. The column **Documents** then has a choice for each feature. Choose **Uploaded files only** where you want files. For all features, press **Use uploaded files for all**. If you know before saving that all of them use files, choose that above **Save import**.
+2. Continue to **step 3.** A feature that uses files only is not looked up in Jira. Under each feature, choose the **Type** of the document and press **Upload files**. You can pick several at once: PDF, Word, text, Markdown, HTML or images, up to 20 MB each. Scans are read in step 8.
+3. Go on as usual. Step 6 reads nothing from Jira and Confluence for these features. Code, Swagger and Postman work as before.
+
+![Step 2, with the choice for all features and the column Documents](img/02c-files-or-jira.webp)
+
+![Step 3, with one feature that uses Jira and one that uses an uploaded file](img/04f-files.webp)
+
+![Step 6, with a feature that uses uploaded files only](img/04g-files-step6.webp)
+
+- **Both together:** leave a feature on **Jira and Confluence** and upload files as well.
+- **Change your mind:** change it in step 3 or in step 6. If you go back to Jira in step 6, press **Discover sources again**. If no Jira issue fits for certain, open step 3 and choose it.
+- **Switching to files in step 6** takes out what was found in Jira and Confluence for that feature. Files and links that people added stay.
+- **The next run** starts with the same choice and the same files.
+- **Jira off for the whole project:** untick it in **Settings**.
+
 ## Without a Jira issue
 
 Have no Jira issue for a topic, such as deployment or security? Use **Features and documents**, **Create without Jira**. You name the topic, choose the code and get drafts without the other steps.
 
 ## The pages
 
+The top line says where you are. The name of each level stands above its choice, and the level you are on is highlighted.
+
+![The top line with Platform, Organisation and Project, each with its choice](img/14-top.webp)
+
+| At the top | What to do there |
+|---|---|
+| **Platform** | Only for administrators of the platform. Press **All organisations** to manage them |
+| **Organisation** | Press its name to see its projects. The arrow beside it changes the organisation, if you belong to more than one |
+| **Project** | **Start here:** open **Choose a project** and pick one. **All projects** in the same list leads back |
+
+The menu below belongs to the level you are on:
+
+| Level | Menu | Who sees it |
+|---|---|---|
+| Platform | Organisations, Models, Administrators | Administrators of the platform |
+| Organisation | Projects, Features and documents, Docs sites, Organisation | Everybody; **Organisation** only for its administrators |
+| Project | Pipeline, Features and documents, Docs site, Settings | The people of the project. Readers see the docs site |
+
+An administrator can switch off items of the project menu, see "Choose the menu of each project". So a page can be missing in your project.
+
 | Page | What it is for |
 |---|---|
 | Projects | All projects. Create, open, archive or delete one. |
 | Pipeline | The 19 steps of a run, for one or more features. Below them: **GAP analysis** and **User Manual and Gap Analysis with Playwright**. |
 | Features and documents | Every feature with every version of its documents. Write, regenerate, download or delete single documents. |
-| Docs site | The documents as a website, with search. |
-| Settings | Jira queries, repositories, portals, models, master prompt, people and roles, the docs site, and Confluence. |
-| Help | This guide, "What it can do", and for administrators "Deployment": how to run the app on a server. |
-| Usage and cost | For administrators: the tokens of every document, what used most of them and why, and what the same work would cost with other models. |
+| Docs site ↗ | The documents as a website, with search. It opens in a new window. |
+| Settings | Jira queries, repositories, portals, models, master prompt, people and roles, the docs site, Confluence, and tickets. |
+| Help | At the top right: this guide, "What it can do", and for administrators "Deployment": how to run the app on a server. |
+| Organisation | For administrators of the organisation: its name and logo, the menu of each project, its people, its connections to Jira, Confluence, GitHub and other tools, its limits, what was changed, and **Usage and cost**. |
+| Platform | For administrators of the platform: all organisations on this installation, the models, and who else runs the platform. |
 
 ## The 19 steps
 
@@ -282,11 +340,11 @@ Most steps run by themselves. These need you:
 | Step | What you do |
 |---|---|
 | 1 Start | Name the project and choose quarters, sources and models. |
-| 2 Bulk import | Pick features from Jira, or paste names, keys or links. |
-| 3 Parse and resolve | Choose the right Jira issue where several fit. One feature can have several issues. |
+| 2 Bulk import | Pick features from Jira, or paste names, keys or links. Choose for each feature, or for all: Jira and Confluence, or uploaded files. |
+| 3 Parse and resolve | Choose the right Jira issue where several fit. One feature can have several issues. Upload files for a feature here. |
 | 4 Action per feature | Create, update or skip. |
 | 5 Document selection | Choose the documents. You can add a document type of your own. |
-| 6 Source discovery | Check sources, repositories and branches. The repositories are listed by part, such as frontend and backend; untick what the feature does not need. Add Swagger or Postman. |
+| 6 Source discovery | Check sources, repositories and branches. The repositories are listed by part, such as frontend and backend; untick what the feature does not need. Upload files, or switch a feature between Jira and files. Add Swagger or Postman. |
 | 7 Gate A | Approve the sources. Their versions are then fixed. |
 | 10 Gate B | Approve the requirements and decide conflicts. |
 | 12 Gate C | Approve what was found in the code. Can be switched off in Settings, Documents. |
@@ -304,6 +362,7 @@ Every finished step can be changed, also the approvals. Nothing is deleted.
 | Add or take out documents | Open step 5 and tick or untick them. Sources and approvals stay. Press **Write them now** for new ones. |
 | Write a document again | Press **Regenerate** next to it in step 13 or 15. The app asks first. |
 | Change sources, requirements or features | Open the step and press **Change this step**. The steps after it then have to run again. |
+| Use files instead of Jira, or Jira again | Open step 3 or step 6 and choose it beside **Read from**. The steps after it then have to run again. |
 | Go back because you opened a step by mistake | Press **Put it back**. This works as long as you have changed nothing. |
 
 **When a step shows a problem,** you can often go on: "Continue anyway" in steps 3 to 6, "Approve with the known errors" in step 15, and "Finish without publishing" in steps 16 and 17. The app records what you accepted.
@@ -317,6 +376,28 @@ The main branch is not always the newest. In step 6 each branch shows the date o
 This step decides how good the documents will be. Jira issues often link to documents of other features. Untick those, or the text will describe both features.
 
 You can still do this after the documents are written: press **Change this step**, untick them, and approve the sources and the requirements again. The documents that exist stay readable, but keep the old content until you write them again in step 13.
+
+### Scanned PDFs and photos of pages
+
+You can add old documents that exist only as a scan, with **Upload files** in step 3 or step 6, or as an attachment in Jira or Confluence. Step 8 reads them on your own server.
+
+1. Open step 8 when it has finished. Scanned sources are marked **Check it**.
+2. Press the title of the source. You see the text that was read.
+3. Press **Compare with the page**. The page appears beside the text.
+4. Compare the numbers, dates and names. Approve a requirement in step 10 only when it agrees with the page.
+
+![Step 8, with the text of a scan on the left and the page on the right](img/04e-scan.webp)
+
+| What you see | What it means |
+|---|---|
+| "read from a scan by OCR" | The text was read from a picture. Check it. |
+| "hard to read" | Words or whole lines can be wrong or missing. |
+| "could not be read well enough" | Nothing from this page is used. Type the important text into a Word or text file and add that. |
+
+- English and Hindi are read. An administrator can add Tamil and Telugu. Handwriting is not read.
+- A page takes about 2 to 4 seconds. Pages that were read once are not read again.
+- You cannot correct the text in step 8. If a requirement is wrong because of it, change the requirement in step 10.
+- A scan that was added before this was possible is read when you run step 8 again.
 
 ### Swagger and Postman
 
@@ -452,6 +533,37 @@ Use it as a list to check, not as proof. A model, above all a small local one, c
 
 The result from the code is the same both ways. "On screen" compares words. It shows you where to look, and does not prove that a function works or is missing. Requirements about speed or security are not looked up. If the portal cannot be opened, the analysis goes on without it and says so.
 
+### Tickets and dismissed results
+
+Every result has three buttons. **The app never creates a ticket by itself.**
+
+**Create ticket**
+
+1. Press **Create ticket**. The title, description, acceptance criteria, and code and screen evidence are filled in from the requirement and the result.
+2. Look at the open tickets that the app shows as similar. If one is about the same, press **Link this ticket** and you are done.
+3. Read every field and change what you want. If the requirement has no acceptance criteria of its own, its sentence is used: make it testable.
+4. With Playwright, a picture of the screen can be attached to a Jira ticket. Check that it shows no personal data, or untick it.
+5. Press **Create ticket in …**. The number of the new ticket then stands beside the result.
+
+If no tool is chosen yet, you can copy the text.
+
+**Link existing ticket** searches Jira for open tickets with words of the requirement. You can also type a key or other words, or include closed tickets. The link is kept in this app; the ticket is not changed. For another tool, type the number and the address.
+
+**Dismiss / false positive** asks for a reason:
+
+- **False positive:** the result is wrong, there is no gap.
+- **Not needed:** the gap is real, but nobody will close it.
+
+The result moves to the group **Dismissed, with the reason** and is no longer counted as a gap. The reason is also in the report and in the new draft of the SDD. **Count it again** takes it back.
+
+**In the next run** you see the tickets and the dismissed results again, as long as the requirement has the same wording. When the wording has changed, you get a hint with what was decided before, and decide again.
+
+**Update the ticket status** asks Jira for the present status. If a ticket is closed and the gap is still found, the result says so.
+
+Who may do it: create and link, everybody who works on documents. Dismiss and change results, the people who approve documents (step 15).
+
+**Settings, Tickets** (administrator or documentation lead): tick **Allow people of this project to create tickets**, choose Jira or the other tool, and for Jira the project, the type of the tickets and labels. If Jira needs more fields for this type, they appear there. Saving creates nothing.
+
 ## User Manual and Gap Analysis with Playwright
 
 Playwright opens the running portal in a browser on the server and reads what is on the screens. It is optional: the SRS, HLD, LLD, SDD, API documentation and every other document are written without it.
@@ -501,9 +613,11 @@ Press **Open the portal and make a new version**. Earlier versions are kept.
 
 The docs site shows the versions that you choose. Writing a document again, or approving it, changes nothing there. At the top, choose whether you see the site as the team does or as readers do.
 
+It opens in a new window, and the page you were working on stays open. Close the window to go back to it. In the app, every link with ↗ does this.
+
 ### Choose which version is shown
 
-A new document appears in the docs site when you choose its version. Only a documentation lead or an administrator can do this.
+A new document appears in the docs site when you choose its version. This needs a role that may choose the versions, at first the documentation lead.
 
 | For | Where |
 |---|---|
@@ -527,7 +641,7 @@ The menu can have three levels. The order is the same for everyone who uses the 
 
 ### The public site
 
-People without an account read the public site. It is separate from the app and shows only approved documents of the types you release. Open **Settings**, **Docs site**, set the public address of the project, choose the types and press the button. The address shows only this project; every project has its own. After you choose other versions, press **Update the public site**. Sources, Jira facts, open questions and internal links are left out.
+People without an account read the public site. It is separate from the app and shows only approved documents of the types you release. Open **Settings**, **Docs site**, set the public address of the project, choose the types and press the button. The address shows only this project; every project has its own. When several organisations use the installation, it names both: `…/organisation/project/`. The logo of your organisation is at the top. If an address changes, links to the old one lead to the new one. After you choose other versions, press **Update the public site**. Sources, Jira facts, open questions and internal links are left out.
 
 ### Write to Confluence
 
@@ -543,9 +657,88 @@ If somebody changed the page in Confluence, the app asks before it replaces the 
 
 Set the documentation repository in **Settings**, **Documents**. Step 16 then prepares the files, and step 17 opens a pull request. Nothing changes on the public site until someone merges it. Without a repository you can still read and download everything.
 
+## Organisations
+
+Several organisations can use the same installation. Each has its own projects, people, connections and documents, and sees nothing of the others. If you work for more than one, press the arrow beside its name at the top, under **Organisation**.
+
+### Set up your organisation
+
+For its administrators, under **Organisation**:
+
+1. **General:** enter the name, choose a logo, and set the address for public links. The logo appears at the top of the app and of the docs sites for everybody in your organisation. On the public site it appears when you press **Update the public site**.
+2. **Connections:** connect Jira, Confluence and GitHub with an account of your organisation, and Postman or another ticketing tool if you use them. Press **Save and test**. A saved token is kept encrypted and is never shown again. Every project of the organisation uses these connections.
+3. **People:** create an account for each person, and press **Roles** to give them one. An administrator of the organisation may do everything in each of its projects.
+4. **Projects:** create the first one, as in step 1 at the top of this page.
+
+![Name, logo and address of an organisation](img/12e-general.webp)
+
+![The connections of an organisation](img/12a-connections.webp)
+
+**Limits and models** shows how many projects, people and tokens your organisation may use, and which models. When the tokens of a month are used up, no model is asked until the next month. Finished work stays. **Activity** shows who changed what.
+
+To use an online service that your organisation pays for, press **Add an online model with our own key** there. Choose the service, and enter the model and the key. The app asks the model one short question before it saves it. Each project still decides under **Settings**, **Models**, whether its text may go to online models. Models on the server are added by the administrator of the platform.
+
+### Choose the menu of each project
+
+For administrators of the organisation, under **Organisation**, **Menu**. Each project has a line, and each item of its menu a tick.
+
+![The menu of each project](img/12d-menu.webp)
+
+- **Switch something off:** untick it. It disappears for everybody in that project, also for administrators. Nothing is deleted.
+- **For every project:** use the line **All projects**.
+- **Pipeline** takes **GAP analysis** and **User Manual and Gap Analysis with Playwright** with it, because they are opened there.
+- **Docs site** is the one inside the app. The public site stays as it is.
+- A link to a page that is off says so, and offers administrators the way back.
+
+This decides what people see. What they may do is set under **Roles and permissions**.
+
+### Add, edit or delete an organisation
+
+For administrators of the platform, under **Platform**, **Organisations**:
+
+1. Press **Add organisation**. Enter its name and its first administrator, choose a logo if you have one, and choose limits and models. The owner of the key pays for an online model, so one that you release is paid by you.
+2. Give that person the first password. They connect their own Jira and GitHub; the connections of other organisations are never used.
+
+![All organisations on the platform](img/12b-platform.webp)
+
+- **Open** goes to the organisation, if you belong to it.
+- **Edit** changes its name, logo, address, limits and models.
+- **Pause** stops it without deleting anything.
+- **Delete** works only when it has no projects. The organisation that runs the server cannot be deleted.
+
+**Public links change with the second organisation.** From then on they name the organisation and the project, for example `https://docs.example.com/igot/portal/` instead of `https://docs.example.com/portal/`. This happens at once. Links to the old addresses lead to the new ones.
+
+![The public site with the logo of the organisation](img/12f-public.webp)
+
+An administrator of the platform sees the figures of an organisation, and no project or document of one they do not belong to.
+
+### Add more models
+
+For administrators of the platform. Press **Add another model** while you add or edit an organisation, or **Add model** under **Platform**, **Models**.
+
+1. Choose where the model runs:
+   - **On this server:** choose an installed model. If it is not in the list, enter its name from ollama.com/library and press **Download**. Steps that run are not interrupted. You can close the window meanwhile.
+   - **On another server of our own:** enter its address and the model. The server must answer like OpenAI, as vLLM and LM Studio do, and must not be on the internet.
+   - **At an online service:** OpenAI, Google Gemini, Claude, or another one with the same interface as OpenAI. Enter the model and the key.
+2. Give it a name for the app, or leave the name of the model.
+3. While you edit an organisation, tick **Only for** that organisation if nobody else may have it.
+4. Press the button. A model on another server or at a service is asked one short question first, and is added only when it answers.
+5. Press **Save** in the window of the organisation. Its projects can then choose the model under **Settings**, **Models**.
+
+![Adding a model while editing an organisation](img/12c-add-model.webp)
+
+Under **Platform**, **Models** you see every model, and can remove those that were added there. Projects that used a removed model go back to the automatic choice.
+
 ## People and roles
 
-Open **Settings**, **People and roles**. Each person has one or more roles in a project.
+What somebody may see and do follows from their roles. Roles add up.
+
+### Give people their roles
+
+- **In every project:** open **Organisation**, **People**, and press **Roles** beside the name. You set the roles for all projects, also new ones, and for single projects.
+- **In one project:** open the project, **Settings**, **People and roles**, and tick the roles.
+
+These are the standard roles:
 
 | Role | May |
 |---|---|
@@ -553,13 +746,29 @@ Open **Settings**, **People and roles**. Each person has one or more roles in a 
 | Technical reviewer | Work in the pipeline, approve the architecture and documents |
 | Product reviewer | Work in the pipeline, approve requirements and documents |
 | Documentation lead | Approve everything, change settings, choose the versions of the docs site, update the public site, write to Confluence, publish |
-| Administrator | Everything, including people and deleting the project |
+| Administrator | Everything in this project, including its people and deleting it |
 
-When login is switched on, everybody uses an account. An administrator creates it on the same page. **Log out** is at the top right. The public docs site and this guide need no account. Without login, **Acting as** at the top only says under which name an approval is recorded.
+### Change what a role may do
+
+1. Open **Organisation**, **Roles and permissions**. An administrator of the organisation can do this.
+2. Tick or untick what a role may do, and press **Save changes**. It counts at once, in every project.
+3. If no role fits, add one under **Add a role**, for example "Client reviewer", who sees drafts and approves documents but changes nothing.
+
+![What each role may do](img/13-roles.webp)
+
+**Different in one project?** An administrator of the project changes the same table in the project, under **Settings**, **People and roles**. It can also have roles of its own. **Reset** makes a role follow the organisation again. The table of the organisation names the projects that differ.
+
+- The administrator always has every right, so that nobody is locked out.
+- A role can be deleted when nobody has it any more.
+- Somebody who may add people, but is no administrator, can only give roles that allow no more than their own.
+
+### Accounts
+
+When login is switched on, everybody uses an account. An administrator of the organisation creates it under **Organisation**, **People**. **Log out** is at the top right. The public docs site and this guide need no account. Without login, **Acting as** at the top only says under which name an approval is recorded.
 
 ## Usage and cost
 
-Only administrators of the installation see this page. It counts every request to a model.
+Administrators of the organisation find this page under **Organisation**. It counts every request to a model for the projects of the organisation.
 
 - **Tokens** are pieces of words. Models are priced by what is sent to them and by what they write. Choose a project, a feature, a document type or a time at the top; everything below follows.
 - **What uses the most tokens, and why** compares document versions, document types, features, sections or steps, the largest first. Blue is text that the request before had sent too, orange is new text, green is what the model wrote.
@@ -568,28 +777,37 @@ Only administrators of the installation see this page. It counts every request t
 
 An answer from the cache uses no tokens and is counted apart. Rovo does not say how much it used, so its numbers are estimated from the length of the text and marked.
 
-**Langfuse** is optional. It shows the same requests on a timeline and lets you build your own charts. It gets names, numbers and times, never the text of prompts or documents. The page says how to connect it.
+**Langfuse** is optional, and only administrators of the platform see it here. It shows the same requests on a timeline and lets you build your own charts. It gets names, numbers and times, never the text of prompts or documents. The page says how to connect it.
 
 ## When something does not work
 
 | What you see | What to do |
 |---|---|
+| A page is missing in the menu, or "is switched off" | An administrator of your organisation switched it off for this project, under **Organisation**, **Menu**. |
 | A step is locked | An earlier step is not finished. Its page names the step. |
-| "Mock data" or example branches | A token is missing in `backend/.env`. |
+| "Mock data" or example branches | Jira, Confluence or GitHub is not connected. An administrator does that under **Organisation**, **Connections**. |
+| "has used its … tokens of this month" | Ask the administrator of the platform for a higher limit, or go on next month. |
+| "is paused" after signing in | The administrator of the platform has paused your organisation. Nothing is deleted. |
+| "cannot be read" beside a connection | The key of the server has changed. Enter the token again. |
 | "`backend/.env` was changed" | Restart the backend. |
 | 0 files in step 11 | No repository is linked, or the branch has no code with the feature's name. Check step 6. |
 | Rovo: "the command line tool is not installed" | Install it on the computer that runs the backend. See the README, "Writing with Rovo". |
 | Rovo: "could not sign in" | Check `ROVO_EMAIL` and `ROVO_API_TOKEN`. They must belong to the same Atlassian account. |
-| A model is "not installed" | Run `ollama pull` with the name shown in Settings, Models. |
+| "OCR is not installed" | Scanned pages cannot be read yet. Ask the administrator: **Help**, **Deployment**, "Scanned PDF files". |
+| "limits how often it may be asked" | Jira, Confluence or GitHub wants a break. Start the step again after the time in the message. |
+| "Somebody changed … after the preview was made" | Nothing was published. Run step 16 again, look at the new differences, then approve step 17. |
+| A model is "not installed" | The administrator of the platform opens **Platform**, **Models**, and presses **Download** beside it. |
+| "The model did not answer" when adding one | Check the address, the name of the model and the key. The message has what the service said. |
+| "No file was uploaded for this feature yet" | The feature uses uploaded files only. Upload one in step 3 or step 6, or write why it goes on without one. |
 | "was not started: Step 13 of this run is working" | One feature writes one batch at a time. Regenerate the others when it has finished. |
-| You may not approve | Your role does not allow it. The message names the role that is needed. |
+| You may not approve, or change something | Your role does not allow it. The message names the roles that may. An administrator can give you one, or change what yours may do. |
 | Writing takes hours | Choose an online model or Rovo: they write several sections at once, so a document takes minutes. With a local model, choose the smallest one, write fewer documents at a time, and see README, "Writing faster". |
 | "With Playwright" cannot be chosen | The line below it says why: no portal yet, or Playwright is off for this feature. Press **Set up Playwright**. |
 | "The portal asks … to sign in" | Press **Sign in** beside the role, or choose start pages that visitors can see. |
 | No or too few screens | Enter the start pages of the feature, and raise the number of pages. |
-| "inside a private network" when opening a portal | Ask the administrator to add the host to `PLAYWRIGHT_PRIVATE_HOSTS` in `backend/.env`. |
-| "inside a private network" when adding Swagger | Upload the file, or ask the administrator to add the host to `SWAGGER_PRIVATE_HOSTS` in `backend/.env`. |
+| "inside a private network" when opening a portal | Only for the organisation that runs the server, its administrator can add the host to `PLAYWRIGHT_PRIVATE_HOSTS` in `backend/.env`. |
+| "inside a private network" when adding Swagger | Upload the file. Only for the organisation that runs the server, its administrator can add the host to `SWAGGER_PRIVATE_HOSTS` in `backend/.env`. |
 
 ## For the person who runs the app
 
-How to run the app and the public site on a server is under **Help**, **Deployment**, which administrators can open. Installation on your own computer is in the README. Tokens belong only in `backend/.env`. Never put them in `.env.example` or in a prompt.
+How to run the app and the public site on a server is under **Help**, **Deployment**, which administrators of the platform can open. Installation on your own computer is in the README. Enter tokens under **Organisation**, **Connections**, or in `backend/.env`. Never put them in `.env.example` or in a prompt.

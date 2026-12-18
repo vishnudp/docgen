@@ -1,4 +1,4 @@
-"""Application settings. Secrets come only from the environment, never from the UI or the database."""
+"""Application settings, from the environment. The tokens an organisation enters itself are in the database, encrypted (app/secret_box.py)."""
 from pathlib import Path
 from typing import Literal
 
@@ -35,8 +35,24 @@ class Settings(BaseSettings):
     confluence_api_token: str | None = None
     github_token: str | None = None
     postman_api_key: str | None = None
+    # Organisations (app/tenancy.py). The keys that encrypt the tokens they enter, separated by commas: the first one encrypts, all can
+    # decrypt. Empty: one is made and kept in the file below. Without the key the tokens are lost, so back it up apart from the database.
+    secrets_keys: str = ""
+    secrets_key_file: str = "./secrets.key"
+    jobs_at_once: int = 0                  # steps running at once in the whole installation; further ones wait, organisations take turns. 0: no limit
+    public_hosts_only: bool = False        # set by the app for organisations that enter addresses themselves, never by hand
+
     # Step 6 opens Swagger links that people type. Hosts inside your own network that it may open, separated by commas.
     swagger_private_hosts: str = ""
+
+    # Tickets from the GAP analysis in a tool other than Jira (app/tools/ticket_tool.py), optional. Jira uses the account above.
+    ticket_tool_name: str = "Other tool"        # as people know it, for example NetOps
+    ticket_tool_url: str | None = None          # a POST with JSON to this address creates a ticket
+    ticket_tool_header: str = "Authorization"
+    ticket_tool_token: str | None = None        # the whole value of that header, for example "Bearer …"
+    ticket_tool_body: str = '{"title": "{title}", "description": "{description}"}'
+    ticket_tool_key: str = "id"                 # where the answer has the number, for example result.number
+    ticket_tool_link: str = "url"               # where the answer has the address, or an address with {key} in it
 
     # Playwright MCP (app/domain/ui_check.py), optional: the folder it is installed in, and where the signed-in sessions of its roles are.
     playwright_dir: str = str(APP_DIR.parent.parent / "playwright")
@@ -65,6 +81,12 @@ class Settings(BaseSettings):
     requirement_limit: int = 1000           # quick: most requirements listed for a feature, the strongest first
     # Thorough: characters of source text sent to the model per request. Lower it for small local models.
     requirement_chunk_chars: int = 6000
+
+    # Step 8: scanned pages are read on this computer (app/domain/ocr.py), when requirements-ocr.txt is installed.
+    ocr: bool = True
+    ocr_languages: str = "en,hi"            # en, hi (Devanagari), ta, te; the most usual first
+    ocr_models_dir: str = "./ocr-models"    # filled by python -m app.ocr_setup
+    ocr_max_pages: int = 300                # scanned pages read for one document
 
     # Steps 11-19
     analysis_max_files: int = 60           # files read per repository per feature

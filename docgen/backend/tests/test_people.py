@@ -164,10 +164,12 @@ def test_only_released_approved_documents_become_public(make_container, settings
         front = client.get("/public/").text
         assert "second" not in front and "docs-a" not in front and "own address" in front
         assert "Second" not in client.get("/public/docs-a/data/site.json").text and client.get("/public/second/data/site.json").json()["features"] == []
-        # another address: the old one is gone, the other project stays
+        # another address: the old one leads to it, the other project stays
         assert client.put(url2, json={"on": True, "documents": ["overview"], "address": "two"}).json()["url"] == "/public/two/"
-        assert client.get("/public/second/").status_code == 404 and client.get("/public/docs-a/data/site.json").json() == site
+        assert 'data-to="../two/"' in client.get("/public/second/").text and "location.hash" in client.get("/public/second/go.js").text
+        assert client.get("/public/second/data/site.json").status_code == 404 and client.get("/public/docs-a/data/site.json").json() == site
         assert client.delete(f"/api/projects/{two}").status_code == 200 and client.get("/public/two/").status_code == 404
+        assert client.get("/public/second/").status_code == 404
         # an edit or a new version is not public before somebody updates the site
         client.post(f"/api/runs/{run_id}/documents/{docs['I']['id']}/review", json={"decision": "approve", "accept_problems": True})
         assert client.get(url).json()["changed"] is True
@@ -305,4 +307,16 @@ def test_first_administrator_from_the_command_line(tmp_path):
     ok = run("a-long-password")
     assert ok.returncode == 0 and "Created the administrator 'asha'." in ok.stdout
     again = run("a-long-password")
-    assert again.returncode == 1 and "already" in again.stderr and "Traceback" not in again.stderr
+    assert again.returncode == 1 and "taken" in again.stderr and "Traceback" not in again.stderr
+
+
+def test_gap_results_stay_out_of_the_public_sdd():
+    from app.domain import docbuild
+    from app.domain.public_site import clean
+    from app.pipeline.gap_sdd import NOTE
+    ev = type("E", (), {"requirements": [{"req_id": "R1", "statement": "Notify learners"}], "items": {}})()
+    g = {"requirement": "REQ:R1", "classification": "not_found", "method": "model", "override": None, "citations": ["REQ:R1"], "dismissed": {"why": "false_positive", "reason": "internal words"}}
+    md = docbuild.render("SDD", {"sections": [{"key": "traceability", "title": "Requirement traceability", "blocks": docbuild.h_traceability(ev, [g], f"{NOTE} org/repo (commit abc).")}]})
+    assert "internal words" in md and "| Implementation |" in md
+    out = clean(md, {"sections": []}, "a.md", set(), set())
+    assert "Notify learners" in out and not any(x in out for x in ("internal words", "Implementation", "Code evidence", "org/repo")), out

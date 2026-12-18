@@ -96,10 +96,12 @@ class Sum:
 
 # ------------------------------------------------------------------ reading
 
-def read(db: Session, project: str | None = None, feature: str | None = None, doc: str | None = None, days: int | None = None, ids: set[str] | None = None) -> list[Call]:
+def read(db: Session, tenant: str | None, project: str | None = None, feature: str | None = None, doc: str | None = None, days: int | None = None, ids: set[str] | None = None) -> list[Call]:
     q = select(LLMCall).order_by(LLMCall.at)
     if ids is not None:
         q = q.where(LLMCall.id.in_(ids))
+    if tenant:
+        q = q.where(LLMCall.tenant_id == tenant)
     if days:
         q = q.where(LLMCall.at >= utcnow() - timedelta(days=days))
     runs = dict(db.execute(select(PipelineRun.id, PipelineRun.workspace_id)).all())
@@ -256,14 +258,14 @@ def _at(values: list[float], q: float) -> float | None:
     return sorted(values)[min(len(values) - 1, int(q * len(values)))] if values else None
 
 
-def page(db: Session, prices: PriceList, project: str | None, feature: str | None, doc: str | None, days: int | None) -> dict:
-    calls = read(db, project, feature, doc, days)
+def page(db: Session, prices: PriceList, tenant: str, project: str | None, feature: str | None, doc: str | None, days: int | None) -> dict:
+    calls = read(db, tenant, project, feature, doc, days)
     asked = [c for c in calls if not c.row.cache_hit]
     total = Sum()
     for c in asked:
         total.add(c)
     seconds = [c.row.latency_ms / 1000 for c in asked]
-    everything = read(db, project) if feature or doc or days else calls       # the choices stay the same while they are used
+    everything = read(db, tenant, project) if feature or doc or days else calls       # the choices stay the same while they are used
     timed = [c for c in asked if c.row.output_tokens and c.row.latency_ms]
     return {
         "total": {**total.out(), "from_cache": len(calls) - len(asked), "median_seconds": _at(seconds, 0.5), "slow_seconds": _at(seconds, 0.95),
@@ -274,5 +276,6 @@ def page(db: Session, prices: PriceList, project: str | None, feature: str | Non
         "documents": documents(asked),
         "costs": costs(asked, prices, utcnow().date()),
         "prices": {"checked": prices.checked, "sources": prices.sources},
-        "running": db.scalar(select(StageRun.run_id).where(StageRun.status == "running")) is not None,
+        "running": db.scalar(select(StageRun.run_id).join(PipelineRun, PipelineRun.id == StageRun.run_id).join(Workspace, Workspace.id == PipelineRun.workspace_id)
+                             .where(StageRun.status == "running", Workspace.tenant_id == tenant).limit(1)) is not None,
     }

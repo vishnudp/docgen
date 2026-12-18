@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { IssuePicker } from "../components/IssuePicker";
+import { FeatureFiles, ReadFrom, ReadFromAll, toolsOf } from "../components/ReadFrom";
 import { StageShell, type StepProps } from "../components/StageShell";
 import type { Feature } from "../types";
 import { useAction, useFeatures } from "./useFeatures";
@@ -12,6 +13,7 @@ const RES_TEXT: Record<Feature["resolution"], string> = {
 type Filter = "all" | "decide" | "ok" | "excluded";
 
 export function Stage03Resolve(props: StepProps) {
+  const tools = toolsOf(props.integrations);
   const { features, reload, version, error, setError } = useFeatures(props.runId, props.stage);
   const { busy, run } = useAction(reload, setError);
   const [filter, setFilter] = useState<Filter>("all");
@@ -22,11 +24,13 @@ export function Stage03Resolve(props: StepProps) {
   const counts = { all: features.length, decide: features.filter(needs).length,
     ok: features.filter((f) => ["resolved", "manual"].includes(f.resolution)).length,
     excluded: features.filter((f) => f.resolution === "excluded").length };
+  const real = features.filter((f) => f.resolution !== "excluded");
   const editable = props.stage?.status === "awaiting_review";
 
   return (
     <StageShell {...props} hideWarnings={counts.decide === 0} changeKey={version} confirmLabel="Confirm features" nextTitle="Action per feature">
       {error && <div className="notice notice--error" role="alert">{error}</div>}
+      {editable && features.length > 0 && <ReadFromAll total={real.length} files={real.filter((f) => f.files_only).length} tools={tools} busy={busy} onAll={(v) => run(() => api.setFilesOnly(props.runId, null, v))} />}
       <div className="entries__bar">
         <div className="seg" role="tablist">
           {([["all", "All"], ["decide", "Needs a decision"], ["ok", "Ready"], ["excluded", "Excluded"]] as [Filter, string][]).map(([k, l]) => (
@@ -50,7 +54,7 @@ export function Stage03Resolve(props: StepProps) {
                   {f.mock ? ". Mock data" : ""}
                 </p>
               </div>
-              <span className={`status status--res-${f.resolution}`}>{RES_TEXT[f.resolution]}</span>
+              <span className={`status status--res-${f.resolution}`}>{f.files_only && f.resolution === "manual" ? "Uploaded files" : RES_TEXT[f.resolution]}</span>
             </div>
             {f.jira_issues.length > 0 && (
               <details className="issue-list" open={f.jira_issues.length <= 5}>
@@ -62,6 +66,10 @@ export function Stage03Resolve(props: StepProps) {
               </details>
             )}
             {f.notes.map((n, i) => <p key={i} className="entry__note">{n}</p>)}
+            {f.resolution !== "excluded" && <div className="feature-source">
+              {editable && <ReadFrom label={f.label} filesOnly={f.files_only} tools={tools} busy={busy} onChange={(v) => run(() => api.setFilesOnly(props.runId, [f.id], v))} />}
+              <FeatureFiles runId={props.runId} fid={f.id} label={f.label} files={f.files} needed={f.files_only} editable={editable} busy={busy} act={run} />
+            </div>}
             {editable && <Decide f={f} runId={props.runId} busy={busy} auto={counts.decide <= 5} act={(body) => run(() => api.resolve(props.runId, f.id, body))} />}
           </li>
         ))}
@@ -85,6 +93,7 @@ function Decide({ f, runId, busy, auto, act }: { f: Feature; runId: string; busy
   }
   const toggle = <button type="button" className="link" disabled={busy} aria-expanded={open} onClick={() => setPicking(!open)}>
     {open ? "Hide matches" : decided ? "Change Jira issues" : `Show possible matches${f.candidates.length ? ` (${f.candidates.length} Epic${f.candidates.length > 1 ? "s" : ""})` : ""}`}</button>;
+  if (f.files_only) return <div className="card__actions"><button type="button" className="link" disabled={busy} onClick={() => act({ action: "exclude" })}>Exclude</button></div>;
   const picker = open && <IssuePicker runId={runId} f={f} busy={busy} onUse={(keys, name) => act({ action: "issues", keys, name })} />;
   if (decided) {
     return (

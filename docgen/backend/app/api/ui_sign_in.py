@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_actor, get_container, get_db
-from app.api.projects import SETTINGS_ROLES, get_project
+from app.api.projects import get_project
 from app.container import Container
 from app.domain.portals import Portal
 from app.domain.project import ProjectSettings
@@ -29,7 +29,7 @@ def _open_ones(request: Request) -> SignIns:
 
 def _lead(db: Session, ws_id: str, actor: str) -> Workspace:
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "sign in to a portal for this project")
+    require(db, ws_id, actor, "settings", "sign in to a portal for this project")
     return ws
 
 

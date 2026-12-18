@@ -59,12 +59,12 @@ export function ConfluencePages({ projectId, featureId, version, state, onState 
 
   const body = !s.on ? (
     <p className="small">Writing to Confluence is not allowed for this project.{" "}
-      {s.may_change ? <a href={`#ws-${projectId}/settings/confluence`}>Allow it in the settings</a> : "A documentation lead or an administrator can allow it in the settings."}</p>
+      {s.may_change ? <a href={`#ws-${projectId}/settings/confluence`}>Allow it in the settings</a> : "Somebody whose role may write to Confluence can allow it in the settings."}</p>
   ) : (
     <>
       <p className="small muted">Choose the version of each document, tick it and press Write. A document has one page, below the page "{featureId ? `${s.features[0].name} – Documentation` : "Feature – Documentation"}" in the space {s.space?.name}. Another
         version replaces its text, and Confluence keeps the history. Writing a document again in this app changes nothing in Confluence.</p>
-      {!s.may_change && <p className="small muted">Only a documentation lead or an administrator can write to Confluence.</p>}
+      {!s.may_change && <p className="small muted">Your role in this project does not allow writing to Confluence.</p>}
       {!featureId && s.features.length > 5 && <input className="confluence__filter" type="search" aria-label="Filter by feature" placeholder="Filter by feature" value={filter} onChange={(e) => setFilter(e.target.value)} />}
       {rows.length === 0 ? <p className="muted">No documents yet.</p> : (
         <div className="table-wrap"><table>

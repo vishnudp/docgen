@@ -33,6 +33,8 @@ def test_stage1_database_is_upgraded_in_place(tmp_path):
                           "stage_no INTEGER NOT NULL, stage_key VARCHAR(60) NOT NULL, status VARCHAR(30) NOT NULL, "
                           "attempt INTEGER NOT NULL, model_override VARCHAR(80), output JSON, warnings JSON NOT NULL, "
                           "error TEXT, started_at DATETIME, completed_at DATETIME)"))
+        conn.execute(text("CREATE TABLE audit_events (id VARCHAR(36) PRIMARY KEY, workspace_id VARCHAR(36), run_id VARCHAR(36), actor VARCHAR(120) NOT NULL, "
+                          "action VARCHAR(80) NOT NULL, detail JSON NOT NULL, at DATETIME NOT NULL)"))
         conn.execute(text("INSERT INTO workspaces VALUES ('w1','Old','iGOT','', '[\"Q2\"]','https://x', '[]', '{}',"
                           "'u', '2026-01-01', '2026-01-01')"))
     upgrade_to_head(eng)

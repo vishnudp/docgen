@@ -15,4 +15,6 @@
 deploy/data
 deploy/public
 **/playwright-sign-ins
+**/ocr-models
+**/secrets.key
 .git

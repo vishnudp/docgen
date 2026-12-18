@@ -1,19 +1,22 @@
 """Steps 8-10: extracted sources, requirements, and the reviewer's edits and conflict decisions."""
 from __future__ import annotations
 
+import base64
 import re
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_actor, get_db
+from app.api.deps import get_actor, get_container, get_db
+from app.container import Container
+from app.domain import ocr
 from app.domain.features import in_scope, label
-from app.models import GapCode, PipelineRun, Requirement, RequirementSet, SourceDocument
-from app.pipeline import engine
-from app.pipeline.stages import STAGE_BY_NO
+from app.models import GapCode, PipelineRun, Requirement, RequirementSet, Source, SourceDocument
+from app.pipeline import engine, scans
+from app.pipeline.handlers.stage08_extract import file_of
 from app.roles import require
 
 router = APIRouter(prefix="/api/runs/{run_id}", tags=["steps 8-10"])
@@ -53,7 +56,34 @@ def snippet(run_id: str, snippet_id: str, db: Session = Depends(get_db)):
     if sec is None:
         raise HTTPException(404, "Snippet not found.")
     return {"id": snippet_id, "document": d.title, "heading": sec["heading"], "page": sec.get("page"),
-            "text": sec["text"], "extractor": d.extractor, "mock": d.mock}
+            "text": sec["text"], "extractor": d.extractor, "mock": d.mock, "ocr": sec.get("ocr")}
+
+
+@router.get("/ocr")
+def ocr_state(run_id: str, db: Session = Depends(get_db), c: Container = Depends(get_container)):
+    """Whether scanned pages can be read here, and in which languages."""
+    _run(db, run_id)
+    return scans.ocr_state(c.settings)
+
+
+@router.get("/extracted/{doc_id}/page")
+async def page_picture(run_id: str, doc_id: str, page: int = Query(default=1, ge=1, le=5000), db: Session = Depends(get_db), c: Container = Depends(get_container)):
+    """The page that a text was read from by OCR, as a picture, to compare both."""
+    d = db.get(SourceDocument, doc_id)
+    sec = next((s for s in (d.sections if d and d.run_id == run_id else []) if s.get("ocr") is not None and (s.get("page") or 1) == page), None)
+    src = db.get(Source, d.source_id) if sec and d.source_id else None
+    if src is None:
+        raise HTTPException(404, "This page was not read by OCR.")
+    if not ocr.installed():
+        raise HTTPException(409, "The page cannot be drawn, because OCR is no longer installed.")
+    r = await file_of(c, run_id, {"external_id": src.external_id, "title": src.title, "mime": src.mime, "ref": (src.meta or {}).get("download_path") or src.ref})
+    if not r.ok:
+        raise HTTPException(502, r.error)
+    try:
+        img = await c.workers.run_cpu(ocr.jpeg, base64.b64decode(r.data["base64"]), page, sec.get("page") is not None, sec.get("turned") or 0)
+    except Exception:
+        raise HTTPException(422, "This page cannot be drawn. The file may have changed since it was read.")
+    return Response(img, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 
 
 @router.get("/requirements")
@@ -75,7 +105,7 @@ def requirements(run_id: str, db: Session = Depends(get_db)):
 
 def _reviewable(db: Session, run_id: str, actor: str) -> None:
     _run(db, run_id)
-    require(db, run_id, actor, set(STAGE_BY_NO[10].gate_roles), "review requirements")
+    require(db, run_id, actor, "approve_requirements", "review requirements")
     try:
         engine.require_status(db, run_id, 10, "awaiting_review")
     except engine.EngineError as e:

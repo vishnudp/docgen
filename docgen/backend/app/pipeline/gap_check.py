@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.domain import code as cd
-from app.domain import evidence, gap, master, project
+from app.domain import evidence, gap, master, project, tickets
 from app.domain.baselines import approved
 from app.domain.issues import jira_keys
 from app.models import Baseline, Feature, GapCheck, GapCode, PipelineRun, Workspace, utcnow
@@ -70,6 +70,8 @@ class State:
         self.code = gap.Code(self.ev)
         self.matches = {k: self.code.match(r) for k, r in self.reqs.items()}
         self.items = gap.merged(list(self.reqs.values()), self.code, self.matches, self.row.items if self.row else {}) if self.code.items else []
+        self.ws_id, self.feature_key = db.get(PipelineRun, run_id).workspace_id, tickets.feature_key(f) if f else fs["feature_id"]
+        tickets.attach(db, self.ws_id, self.feature_key, run_id, self.items)
 
     @property
     def code_from(self) -> list[dict]:

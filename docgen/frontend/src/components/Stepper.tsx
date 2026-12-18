@@ -20,9 +20,10 @@ interface Props {
   runs: StageRun[] | null;
   selected: number;
   onSelect: (no: number) => void;
+  /** Pages beside the steps that are switched off for the project. */ hide?: ("gap" | "manual")[];
 }
 
-export function Stepper({ stages, runs, selected, onSelect }: Props) {
+export function Stepper({ stages, runs, selected, onSelect, hide = [] }: Props) {
   const run = (no: number) => runs?.find((r) => r.stage_no === no);
   const statusOf = (no: number): StageStatus =>
     runs?.find((r) => r.stage_no === no)?.status ?? (no === 1 ? "ready" : "locked");
@@ -58,7 +59,7 @@ export function Stepper({ stages, runs, selected, onSelect }: Props) {
             </li>
           );
         })}
-        {runs && (
+        {runs && !hide.includes("gap") && (
           <li className="step step--after">
             <button type="button" className="step__btn" aria-current={selected === GAP_VIEW ? "step" : undefined} onClick={() => onSelect(GAP_VIEW)}
               title="Compares the requirements of a feature with its code. No step needs it.">
@@ -70,7 +71,7 @@ export function Stepper({ stages, runs, selected, onSelect }: Props) {
             </button>
           </li>
         )}
-        {runs && (
+        {runs && !hide.includes("manual") && (
           <li className="step step--after">
             <button type="button" className="step__btn" aria-current={selected === MANUAL_VIEW ? "step" : undefined} onClick={() => onSelect(MANUAL_VIEW)}
               title="The User Manual, and the document with the screens of the running portal and the GAP analysis with Playwright. No step needs it.">

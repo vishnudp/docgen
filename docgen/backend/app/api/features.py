@@ -11,20 +11,21 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_actor, get_container, get_db
 from app.container import Container
 from app.domain.docsite import inspect_location, slug
-from app.domain import catalog, master
+from app.domain import catalog, files_only, master
 from app.domain.documents import missing_dependencies
 from app.domain.project import for_run
 from app.domain.runs import add_feature
 from app.domain.features import feature_out, features, in_scope
-from app.domain.issues import jira_keys, read_issues
+from app.domain.issues import jira_keys, jira_url, read_issues
 from app.domain.jira_lists import safe_words, search_issues
 from app.imports.parser import canon_name
-from app.models import CustomDocumentType, Feature, MasterFeature, PipelineRun, StageRun, Workspace
+from app.models import CustomDocumentType, Feature, ImportEntry, MasterFeature, PipelineRun, StageRun, Workspace
 from app.pipeline import engine, rewrite
 from app.pipeline.handlers.stage13_generate import refresh_overview
+from app.pipeline.handlers.stage03_resolve import find_in_jira
 from app.pipeline.handlers.stage04_actions import docs_repo
 from app.pipeline.handlers.stage05_documents import existing_codes, prepare, recommendations, recommended_codes
-from app.roles import EDIT_ROLES, require
+from app.roles import require
 
 router = APIRouter(prefix="/api/runs/{run_id}", tags=["steps 3-5: features"])
 WAITING = "awaiting_review"
@@ -40,7 +41,7 @@ def _feature(db: Session, run_id: str, fid: str) -> Feature:
 def _editable(db: Session, run_id: str, stage_no: int, actor: str) -> None:
     if db.get(PipelineRun, run_id) is None:
         raise HTTPException(404, "Run not found.")
-    require(db, run_id, actor, EDIT_ROLES, "change this step")
+    require(db, run_id, actor, "work", "change this step")
     try:
         engine.require_status(db, run_id, stage_no, WAITING)
     except engine.EngineError as e:
@@ -50,7 +51,7 @@ def _editable(db: Session, run_id: str, stage_no: int, actor: str) -> None:
 def _documents_editable(db: Session, run_id: str, actor: str) -> None:
     """The choice of documents can be changed at any time after step 5 ran: no source and no requirement depends on it."""
     if engine.get_stage(db, run_id, 5).status in ("completed", "stale"):
-        require(db, run_id, actor, EDIT_ROLES, "change this step")
+        require(db, run_id, actor, "work", "change this step")
         if busy := db.scalar(select(StageRun.stage_no).where(StageRun.run_id == run_id, StageRun.status == "running")):
             raise HTTPException(409, f"Step {busy} is working. Change the documents when it has finished.")
         return
@@ -79,6 +80,7 @@ def list_features(run_id: str, db: Session = Depends(get_db)):
     for f in features(db, run_id):
         d = feature_out(f)
         existing = existing_codes(f)
+        d["files"] = [{"id": s.id, "title": s.title, "doc_type": s.doc_type, "size": s.size} for s in files_only.uploads(db, f.id)]
         d["dependency_problems"] = missing_dependencies(f.documents or [], existing, cat.by_code) if f.documents else {}
         out.append(d)
     return {"features": out, "document_types": cat.types}
@@ -132,7 +134,8 @@ async def resolve(run_id: str, fid: str, body: ResolveIn, db: Session = Depends(
             raise HTTPException(409, f"Another feature of this run is also named '{o.name}'. Give this one its own name.")
         for k, v in fields.items():
             setattr(f, k, v)
-        f.resolution = "resolved"
+        f.resolution, f.files_only = "resolved", False
+        f.notes = [n for n in f.notes if n != files_only.NOTE]
         picked = [i["key"] for i in f.jira_issues]
         asked = ("No issue has exactly", "No Jira issue matches", "Jira issues have exactly")   # answered now
         f.notes = [*(n for n in f.notes if not any(x in n for x in asked)), f"{actor} chose {len(picked)} Jira issues: {', '.join(picked)}." if picked else
@@ -152,11 +155,80 @@ async def resolve(run_id: str, fid: str, body: ResolveIn, db: Session = Depends(
     else:  # include again
         f.resolution = "resolved" if jira_keys(f) and f.name else ("manual" if f.name else "unmatched")
     db.flush()
+    files_only.keep(db, f)
     master.link_run(db, run_id)   # remembered at once, so looking up again keeps the choice
     engine.audit(db, "feature.resolved", run_id=run_id, actor=actor, feature_id=fid, choice=body.action,
                  key=f.jira_key, **({"keys": jira_keys(f)} if f.jira_issues else {}))
     db.commit()
     return feature_out(f)
+
+
+class FilesOnlyIn(BaseModel):
+    feature_ids: list[str] | None = Field(default=None, max_length=5000)   # None: every feature of the run
+    files_only: bool
+
+
+@router.put("/features/files-only")
+async def set_files_only(run_id: str, body: FilesOnlyIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
+    """Use uploaded files instead of Jira and Confluence, or Jira and Confluence again: for some features or all. In step 3 or in step 6."""
+    if db.get(PipelineRun, run_id) is None:
+        raise HTTPException(404, "Run not found.")
+    require(db, run_id, actor, "work", "change where the documents come from")
+    no = next((n for n in (3, 6) if engine.get_stage(db, run_id, n).status == WAITING), None)
+    if no is None:
+        raise HTTPException(409, "This can be changed while step 3 or step 6 is open. Open one of them with 'Change this step'.")
+    everyone = [f for f in (features(db, run_id) if no == 3 else in_scope(db, run_id)) if f.resolution != "excluded"]
+    chosen = everyone if body.feature_ids is None else [_feature(db, run_id, i) for i in dict.fromkeys(body.feature_ids)]
+    todo = [f for f in chosen if f.files_only != body.files_only]
+    undecided = []
+    if body.files_only:
+        for f in todo:
+            files_only.switch_on(db, f)
+    elif todo:
+        undecided = await _back_to_jira(db, for_run(c, db, run_id), run_id, todo, final=no == 6)
+    db.flush()
+    if no == 3:
+        master.link_run(db, run_id)
+    engine.audit(db, "features.files_only" if body.files_only else "features.jira", run_id=run_id, actor=actor, features=[f.name or f.input_label for f in todo][:50], count=len(todo))
+    db.commit()
+    return {"changed": len(todo), "undecided": undecided, "discover_again": no == 6 and not body.files_only and bool(todo)}
+
+
+async def _back_to_jira(db: Session, c: Container, run_id: str, todo: list[Feature], final: bool) -> list[str]:
+    """Looks the features up as step 3 does. `final`: step 3 is over, so one without a certain match keeps its name only. Returns those."""
+    ws = db.get(Workspace, db.get(PipelineRun, run_id).workspace_id)
+    wanted = []
+    for f in todo:
+        m = db.get(MasterFeature, f.master_id) if f.master_id else None
+        key = next((e.jira_key for e in db.scalars(select(ImportEntry).where(ImportEntry.id.in_(f.entry_ids or []))) if e.jira_key), None) or (m.jira_key if m else None)
+        wanted.append((f.name or f.input_label, key, [i["key"] for i in m.jira_issues or []] if m else []))
+    on = "jira" in ws.enabled_integrations
+    found = await c.workers.gather_io(find_in_jira(c, None if name == key else name, key, issues) for name, key, issues in wanted) if on else [None] * len(todo)
+    taken = {k for o in features(db, run_id) if o not in todo for k in jira_keys(o)}
+    undecided = []
+    for f, (_, key, _), res in zip(todo, wanted, found):
+        if not on:
+            res = {"resolution": "manual", "notes": ["Kept by name: Jira is switched off for this project."]}
+        elif isinstance(res, BaseException):
+            res = {"resolution": "unmatched", "notes": [f"Jira could not be read: {res}"]}
+        if same := taken & set(jira_keys({"jira_key": res.get("jira_key"), "jira_issues": res.get("jira_issues")})):
+            res = {"resolution": "unmatched", "notes": [f"{', '.join(sorted(same))} already belongs to another feature of this run."]}
+        if res["resolution"] != "resolved" and on:
+            undecided.append(f.name or f.input_label)
+            if final:
+                res = {"resolution": "manual", "notes": [*res.get("notes", []), "Kept by name. Choose its Jira issues in step 3."]}
+        f.files_only = False
+        for k, v in files_only.NO_JIRA.items():
+            setattr(f, k, res.get(k) or v)
+        f.name, f.resolution, f.notes = res.get("name") or f.name, res["resolution"], res.get("notes", [])
+        f.mock = bool(res.get("mock"))
+        if f.jira_key and not f.mock:
+            f.url = jira_url(c.settings, f.jira_key)
+        if f.resolution == "unmatched":
+            f.jira_key = None if not key else f.jira_key
+        taken |= set(jira_keys(f))
+        files_only.keep(db, f)
+    return undecided
 
 
 # ------------------------------------------------------------------ step 4

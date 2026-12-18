@@ -199,7 +199,7 @@ def test_delete_project(make_container, tmp_path, monkeypatch):
             with c.session_factory() as db:
                 return db.execute(text(f'select count(*) from "{t}" {where}')).scalar()
 
-        tables = [t.name for t in Base.metadata.sorted_tables if t.name != "audit_events"]
+        tables = [t.name for t in Base.metadata.sorted_tables if t.name not in ("audit_events", "tenants")]
         before = {t: count(t) for t in tables}
         from app.domain.storage import run_dir
         (run_dir(runs[0], "diagrams") / "x.svg").write_text("x")

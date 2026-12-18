@@ -47,6 +47,19 @@ class LLMProvider(ABC):
                        on_tokens: Callable[[int], None] | None = None) -> LLMResponse:
         """`on_tokens(n)` is called with the running output token count when the provider streams."""
 
+    async def ready(self) -> str | None:
+        """The key for a request. Refuses a missing one, and an address inside the network of the server that an organisation typed."""
+        key = self.cfg.api_key
+        if not key and self.cfg.needs_key:
+            raise ProviderError(f"missing API key env {self.cfg.api_key_env}" if self.cfg.api_key_env else "its key is missing")
+        if self.cfg.public_only:
+            from app.domain.swagger import check_address
+            try:
+                await check_address(self.cfg.base_url, setting=None, instead=" Use an address that is reachable from the internet.")
+            except ValueError as e:
+                raise ProviderError(str(e)) from e
+        return key
+
     def unavailable(self) -> str | None:
         """Why this provider cannot be used on this computer at all. Such a model is passed over without trying it."""
         return None

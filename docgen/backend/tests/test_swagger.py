@@ -89,7 +89,7 @@ def public(monkeypatch):
     async def ok(url, private):
         if "10.0.0" in url:
             raise ValueError("private network")
-    monkeypatch.setattr(swagger, "_allowed", ok)
+    monkeypatch.setattr(swagger, "check_address", ok)
 
 
 H = "https://api.test"

@@ -7,13 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_actor, get_container, get_db
-from app.api.projects import SETTINGS_ROLES, get_project
+from app.api.projects import get_project
 from app.api.site import _versions
 from app.container import Container
 from app.domain import catalog, confluence_pages, menu
 from app.models import ConfluencePage, DocumentVersion, MasterFeature, Workspace
 from app.pipeline import engine
-from app.roles import EDIT_ROLES, require
+from app.roles import can, require
 
 router = APIRouter(prefix="/api/projects/{ws_id}/confluence", tags=["confluence"])
 
@@ -27,8 +27,8 @@ def _connected(c: Container) -> dict:
 def get_state(ws_id: str, feature_id: str | None = None, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """The setting, and every document with its versions and the page it has in Confluence."""
     ws = get_project(db, ws_id)
-    roles = require(db, ws_id, actor, EDIT_ROLES, "see the Confluence pages")
-    return _state(db, c, ws, feature_id, bool(set(roles) & SETTINGS_ROLES))
+    require(db, ws_id, actor, "see", "see the Confluence pages")
+    return _state(db, c, ws, feature_id, "confluence" in can(db, ws_id, actor))
 
 
 def _state(db: Session, c: Container, ws: Workspace, feature_id: str | None, may: bool) -> dict:
@@ -52,7 +52,7 @@ def _state(db: Session, c: Container, ws: Workspace, feature_id: str | None, may
 
 @router.get("/spaces")
 async def spaces(ws_id: str, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
-    require(db, ws_id, actor, SETTINGS_ROLES, "choose the Confluence space")
+    require(db, ws_id, actor, "confluence", "choose the Confluence space")
     r = await c.tools.call("confluence.list_spaces", {})
     if not r.ok:
         raise HTTPException(502, "Confluence did not list its spaces. Type the key of the space instead.")
@@ -69,7 +69,7 @@ class AllowIn(BaseModel):
 async def allow(ws_id: str, body: AllowIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Allow or forbid writing. Nothing is written here; the space and the page are only looked up."""
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "allow writing to Confluence")
+    require(db, ws_id, actor, "confluence", "allow writing to Confluence")
     own = {**(ws.confluence or {}), "on": False}
     if body.on:
         if not body.space.strip():
@@ -94,7 +94,7 @@ class WriteIn(BaseModel):
 async def write_page(ws_id: str, body: WriteIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Write exactly this version to its page. 412: the page was changed in Confluence, and `replace` is needed."""
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "write documents to Confluence")
+    require(db, ws_id, actor, "confluence", "write documents to Confluence")
     v = db.get(DocumentVersion, body.version_id)
     if v is None or confluence_pages.workspace_of(db, v) != ws_id:
         raise HTTPException(404, "This version no longer exists. Reload the page.")

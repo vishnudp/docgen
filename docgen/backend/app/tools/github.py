@@ -118,7 +118,9 @@ class GitHubIntegration(Integration):
         d = (await self.http.get(f"/repos/{repo}/pulls/{number}")).json()
         return ToolResult(ok=True, source_ref=f"GIT:{repo}#{number}", data={
             "number": d.get("number"), "state": "merged" if d.get("merged") else d.get("state"),
-            "url": d.get("html_url"), "merge_sha": d.get("merge_commit_sha")})
+            "url": d.get("html_url"), "merge_sha": d.get("merge_commit_sha"),
+            # None while GitHub is still working it out
+            "conflict": None if d.get("mergeable") is None else not d["mergeable"]})
 
     # ------------------------------------------------------------------ write (publish step only)
     async def create_tree(self, repo: str, base_tree: str, files: list[dict]) -> ToolResult:

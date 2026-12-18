@@ -14,4 +14,5 @@ pypdf==5.1.0
 python-docx==1.1.2
 openapi-spec-validator==0.7.1   # validates the OpenAPI built in step 11
 Pillow==12.3.0
+cryptography==51.0.1            # the tokens of organisations are kept encrypted
 markdown-it-py==3.0.0            # documents as Confluence pages

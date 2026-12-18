@@ -89,8 +89,8 @@ export function FeatureChecklist({ runId, picks, setPicks }: { runId: string; pi
       {error && <div className="notice notice--error" role="alert">{error}</div>}
       {data?.mock && (
         <p className="notice notice--mock small">
-          Jira is using a mock adapter, so these are sample features with MOCK keys. To list your real features, set
-          USE_MOCK_INTEGRATIONS=false and the Jira credentials in backend/.env.
+          Jira is using a mock adapter, so these are sample features with MOCK keys. To list your real features, an administrator
+          connects Jira under <a href="#organisation/connections">Organisation, Connections</a>.
         </p>
       )}
       {data?.children_error && <div className="notice notice--warn">Some tickets could not be read from Jira: {data.children_error}</div>}

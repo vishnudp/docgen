@@ -1,3 +1,4 @@
+import { DocsLink } from "./components/DocsLink";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { STATUS_TEXT } from "./status";
 import { MarkdownView } from "./components/MarkdownView";
@@ -8,9 +9,10 @@ import logo from "./assets/karmayogi-logo.svg";
 import { readStored, writeStored } from "./draft";
 import { downloadHtml } from "./markdown";
 import "./docs.css";
+import { offers } from "./projectMenu";
 import type { Site, SiteDoc, SiteFeature, SiteHit, Workspace } from "./types";
 
-export type DocsProject = Pick<Workspace, "id" | "name" | "platform" | "description">;
+export type DocsProject = Pick<Workspace, "id" | "name" | "platform" | "description"> & { menu_off?: string[] };
 /** Part of the address after #ws-…/docs: nothing (home), "all", or a feature with an optional document and heading. */
 export interface DocsRoute { feature: string | null; key: string | null; anchor: string | null }
 
@@ -85,20 +87,24 @@ export function DocsSite({ projectId, projects, route, manage, account, isPublic
   );
   const topics = nodes.filter((n) => n.category === "other"), features = nodes.filter((n) => n.category !== "other");
   const igot = isIgot(site?.project.platform ?? "");
+  const picture = site?.organisation?.logo ?? (igot ? logo : null);
+  const here = projects.find((p) => p.id === projectId);
+  const has = (k: "settings" | "library") => !here || offers({ menu_off: here.menu_off ?? [] }, k);
 
   return (
     <div className={`site ${menu ? "site--menu" : ""} ${manage ? "site--team" : ""}`}>
       <header className="site__top">
         <button type="button" className="site__menu" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu(!menu)}><SiteIcon name="menu" size={20} /></button>
         <a className="site__brand" href={root} aria-label={`${site?.project.platform ?? "Platform"} documentation, home`}>
-          {igot ? <img src={logo} alt="" /> : <strong>{site?.project.platform ?? ""}</strong>}<span>Platform<br />documentation</span></a>
+          {picture ? <img src={picture} alt="" /> : <strong>{site?.project.platform ?? ""}</strong>}<span>Platform<br />documentation</span></a>
         {projects.length > 0 && (
           <div className="site__project">
-            <label className="sr-only" htmlFor="site-project">Project</label>
+            {site?.organisation && <><div><span className="where__level" aria-hidden="true">Organisation</span><a className="site__org" href="#projects" aria-label={`Organisation ${site.organisation.name}: all its projects`} title={`All projects of ${site.organisation.name}`}>{site.organisation.name}</a></div><span aria-hidden="true">›</span></>}
+            <div><label className="where__level" htmlFor="site-project">Project</label>
             <select id="site-project" value={projectId} onChange={(e) => { window.location.hash = (e.target.value ? source.root(e.target.value) : source.list).slice(1); }}>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               <option value="">All projects…</option>
-            </select>
+            </select></div>
           </div>
         )}
         {site && <Search site={site} approved={approved} root={root} />}
@@ -108,8 +114,8 @@ export function DocsSite({ projectId, projects, route, manage, account, isPublic
             <option value="all">As the team sees it</option>
             <option value="approved">As readers see it: approved only</option>
           </select>
-          <a href={`#ws-${projectId}/settings/public`}>Choose versions{site?.waiting ? ` (${site.waiting} newer)` : ""}</a>
-          <a href={`#ws-${projectId}/features${feature ? `/${feature.id}` : ""}`}>Manage documents</a></>}
+          {has("settings") && <a href={`#ws-${projectId}/settings/public`}>Choose versions{site?.waiting ? ` (${site.waiting} newer)` : ""}</a>}
+          {has("library") && <a href={`#ws-${projectId}/features${feature ? `/${feature.id}` : ""}`}>Manage documents</a>}</>}
         </div>
         {igot && <a className="site__go" href={IGOT} target="_blank" rel="noopener noreferrer">Go to iGOT <SiteIcon name="out" size={15} /></a>}
         {account && <div className="site__account">{account}</div>}
@@ -170,7 +176,7 @@ export function DocsSites({ projects }: { projects: DocsProject[] }) {
     <main className="main">
       <header className="panel__head">
         <h1>Docs sites</h1>
-        <p className="lede">Each project has its own documentation site. Choose the one to read.</p>
+        <p className="lede">Each project has its own documentation site. Choose the one to read. It opens in a new window, and this page stays open.</p>
       </header>
       {overview.error && <div className="notice notice--error" role="alert">{overview.error}</div>}
       {projects.length === 0 && <p className="muted">No projects yet.</p>}
@@ -179,7 +185,7 @@ export function DocsSites({ projects }: { projects: DocsProject[] }) {
           const o = overview.data?.[p.id];
           return (
             <li key={p.id}>
-              <h3><a href={source.root(p.id)}>{p.name}</a></h3>
+              <h3><DocsLink to={source.root(p.id)}>{p.name}</DocsLink></h3>
               {(p.description || p.platform) && <p>{p.description || p.platform}</p>}
               {o && <p className="small muted">{o.documents ? `${plural(o.documents, "document")}${o.latest_at ? `, updated ${day(o.latest_at)}` : ""}` : "No documents yet"}</p>}
             </li>

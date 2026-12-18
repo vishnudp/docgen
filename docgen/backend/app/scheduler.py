@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.domain.monitor import run_check
 from app.domain.project import container_for
-from app.models import PipelineRun, StageRun, Workspace
+from app.models import PipelineRun, StageRun, Tenant, Workspace
 
 log = logging.getLogger("docgen.scheduler")
 
@@ -22,7 +22,7 @@ def due(container, last: dict[str, float], now: float) -> list[str]:
     """Runs to check now. `last`: when each project was last checked; a project seen for the first time starts waiting."""
     out = []
     with container.session_factory() as db:
-        for ws in db.scalars(select(Workspace).where(Workspace.archived.is_(False))):
+        for ws in db.scalars(select(Workspace).join(Tenant, Tenant.id == Workspace.tenant_id).where(Workspace.archived.is_(False), Tenant.status == "active")):
             minutes = container_for(container, ws).settings.monitor_interval_minutes
             if minutes <= 0:
                 last.pop(ws.id, None)

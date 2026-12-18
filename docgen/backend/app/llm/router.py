@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel
@@ -50,6 +52,19 @@ class LLMRouter:
             name: PROVIDER_TYPES[p.type](p) for name, p in config.providers.items() if p.type in PROVIDER_TYPES
         }
         self._down: dict[str, float] = {}
+        self.only: set[str] | None = None            # models released for one organisation (app/tenancy.py). None: all
+        self.before: Callable[[], None] | None = None     # asked before every request; raises RoutingError when it must not be made
+
+    def limited(self, only: list[str] | None, before: Callable[[], None] | None = None) -> LLMRouter:
+        other = copy.copy(self)
+        other.only, other.before = None if only is None else set(only), before
+        return other
+
+    def with_models(self, config: LLMConfig, providers: dict[str, LLMProvider]) -> LLMRouter:
+        """The same router with more models (app/llm/added.py)."""
+        other = copy.copy(self)
+        other.config, other.providers = config, providers
+        return other
 
     def online_allowed(self, policy: WorkspaceLLMPolicy) -> tuple[bool, str]:
         g = self.config.policy
@@ -62,8 +77,12 @@ class LLMRouter:
         return True, ""
 
     def blocked(self, m: ModelConfig, policy: WorkspaceLLMPolicy) -> str | None:
+        if self.only is not None and m.alias not in self.only:
+            return "not released for this organisation"
         if not m.configured:
             return "no model id configured"
+        if m.problem:
+            return m.problem
         if m.provider not in self.providers:
             return f"provider {m.provider} not available"
         if why := self.providers[m.provider].unavailable():
@@ -116,6 +135,8 @@ class LLMRouter:
         on_tokens=None, on_attempt=None,
     ) -> tuple[LLMResponse, ModelConfig]:
         decision = self.resolve(route, policy, override)
+        if self.before:
+            self.before()
         errors: list[str] = []
         for m in decision.candidates:
             provider = self.providers[m.provider]
@@ -137,6 +158,8 @@ class LLMRouter:
 
     async def health(self, alias: str) -> tuple[bool, str]:
         m = self.config.models[alias]
+        if self.only is not None and alias not in self.only:
+            return False, "not released for this organisation"
         if m.provider not in self.providers:
             return False, f"provider {m.provider} not available"
         return await self.providers[m.provider].health(m)

@@ -19,7 +19,7 @@ from app.models import Analysis, DocumentVersion, Feature, MasterFeature, Pipeli
 from app.pipeline import engine, gap_check, ui_manual, ui_run
 from app.pipeline.handlers.stage13_generate import latest
 from app.pipeline.ui_sign_in import has_screen
-from app.roles import EDIT_ROLES, require
+from app.roles import require
 from app.tools.playwright_mcp import why_not
 
 router = APIRouter(prefix="/api/runs/{run_id}/playwright", tags=["Playwright"])
@@ -80,7 +80,7 @@ def results(run_id: str, fid: str, db: Session = Depends(get_db)):
 def configure(run_id: str, fid: str, body: FeatureConfig, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Kept with the feature, so every later run uses it too."""
     ws, f = _of(db, run_id, fid)
-    require(db, run_id, actor, EDIT_ROLES, "change what Playwright is used for")
+    require(db, run_id, actor, "work", "change what Playwright is used for")
     m = db.get(MasterFeature, f.master_id) if f.master_id else None
     if m is None:
         raise HTTPException(409, "This feature is not in the project's feature list. Finish step 3 first.")
@@ -97,7 +97,7 @@ class ExploreIn(BaseModel):
 @router.post("/{fid}/explore", status_code=202)
 async def explore(run_id: str, fid: str, body: ExploreIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     ws, f = _of(db, run_id, fid)
-    require(db, run_id, actor, EDIT_ROLES, "open the portal")
+    require(db, run_id, actor, "work", "open the portal")
     if why := ui_run.blocked(c.settings, ui_run.config_for(db, f), ui_run.portals_of(ws), "userManual" if body.manual else None):
         raise HTTPException(422, why)
     row = ui_run.row_of(db, run_id, fid)
@@ -116,7 +116,7 @@ async def explore(run_id: str, fid: str, body: ExploreIn, db: Session = Depends(
 @router.post("/{fid}/stop")
 async def stop(run_id: str, fid: str, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     _of(db, run_id, fid)
-    require(db, run_id, actor, EDIT_ROLES, "stop this")
+    require(db, run_id, actor, "work", "stop this")
     await c.jobs.cancel(ui_run.job_key(run_id, fid))
     db.rollback()
     row = ui_run.row_of(db, run_id, fid)
@@ -137,7 +137,7 @@ def _create(db: Session, c: Container, ws_id: str, run_id: str, fid: str, actor:
 def create_manual(run_id: str, fid: str, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """A new version from the screens that were read last, without opening the portal again."""
     ws, f = _of(db, run_id, fid)
-    require(db, run_id, actor, EDIT_ROLES, "create documents")
+    require(db, run_id, actor, "work", "create documents")
     if not ui_run.config_for(db, f).userManual:
         raise HTTPException(422, "Playwright is not used for the User Manual of this feature.")
     try:

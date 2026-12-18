@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import menu
 from app.imports.parser import canon_name
-from app.models import DocumentVersion, Feature, MasterFeature, PipelineRun
+from app.models import DocumentVersion, Feature, ImportEntry, MasterFeature, PipelineRun
 
 
 TOPICS = ("Platform Overview", "System Architecture", "Data Pipeline", "Monitoring")
@@ -64,10 +64,10 @@ def link_run(db: Session, run_id: str) -> None:
     for f in db.scalars(select(Feature).where(Feature.run_id == run_id, Feature.resolution.in_(("resolved", "manual")))):
         if f.name or f.jira_key:
             titles = [q for i in f.jira_issues or [] for q in quarters(i["summary"])]
-            m = ensure(db, ws_id, f.jira_key, f.name or f.jira_key,
-                       releases=titles or quarters(f.name, " ".join(f.fix_versions or [])))
+            m = (_without_jira(db, ws_id, f) if f.files_only else None) or ensure(
+                db, ws_id, f.jira_key, f.name or f.jira_key, releases=titles or quarters(f.name, " ".join(f.fix_versions or [])))
             left |= {f.master_id} - {None, m.id}
-            f.master_id = m.id
+            f.master_id, m.files_only = m.id, f.files_only
             if f.jira_issues:
                 m.jira_issues = f.jira_issues   # a later run starts with the same issues
     db.flush()
@@ -78,6 +78,15 @@ def link_run(db: Session, run_id: str) -> None:
         if m and not used and m.created_by == "system" and m.category == "product":
             menu.lift(db, m)
             db.delete(m)
+
+
+def _without_jira(db: Session, ws_id: str, f: Feature) -> MasterFeature | None:
+    """A feature that uses files only has no Jira key in the run, but stays the same feature as before."""
+    if f.master_id:
+        return db.get(MasterFeature, f.master_id)
+    keys = [e.jira_key for e in db.scalars(select(ImportEntry).where(ImportEntry.id.in_(f.entry_ids or []))) if e.jira_key]
+    return next((m for k in keys if (m := find(db, ws_id, k, None))), None) or db.scalar(select(MasterFeature).where(
+        MasterFeature.workspace_id == ws_id, MasterFeature.canon == canon_name(f.name or ""), MasterFeature.files_only.is_(True)).limit(1))
 
 
 def is_topic(db: Session, f: Feature) -> bool:

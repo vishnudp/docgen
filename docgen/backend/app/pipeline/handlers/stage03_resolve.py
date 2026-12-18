@@ -6,17 +6,18 @@ Each included entry from the step 2 import is looked up in Jira, in parallel:
   similar titles are offered as candidates, none leaves it unmatched.
 Entries that resolve to the same issue are merged (exact identity only). Nothing is guessed: ambiguous and
 unmatched features wait for the user, who ticks the issues that belong to it, enters a key, keeps it by name, or
-excludes it. Issues ticked for the same name in an earlier run are used again.
+excludes it. Issues ticked for the same name in an earlier run are used again. Features that use uploaded files only are
+not looked up (app/domain/files_only.py).
 """
 from __future__ import annotations
 
 from sqlalchemy import delete, select, update
 
-from app.domain import jira_lists, master
+from app.domain import files_only, jira_lists, master
 from app.domain.features import issue_fields
 from app.domain.issues import jira_url, read_issues
 from app.imports.parser import canon_name
-from app.models import DocumentVersion, Feature, ImportBatch, ImportEntry, MasterFeature
+from app.models import DocumentVersion, Feature, ImportBatch, ImportEntry, MasterFeature, Source
 from app.pipeline.context import StageContext, StageFailed, StageOutcome
 
 
@@ -27,8 +28,8 @@ def candidate(issue: dict) -> dict:
             "fix_versions": [v.get("name") for v in f.get("fixVersions") or []]}
 
 
-async def lookup_key(ctx: StageContext, key: str) -> dict:
-    r = await ctx.container.tools.call("jira.get_issue", {"key": key}, allowed={"jira.get_issue"})
+async def lookup_key(c, key: str) -> dict:
+    r = await c.tools.call("jira.get_issue", {"key": key}, allowed={"jira.get_issue"})
     if r.ok:
         return {"resolution": "resolved", **issue_fields(r.data), "mock": r.mock,
                 "notes": ["Mock data: not a real Jira issue."] if r.mock else []}
@@ -38,8 +39,7 @@ async def lookup_key(ctx: StageContext, key: str) -> dict:
     return {"resolution": "unmatched", "notes": [why], "mock": r.mock}
 
 
-async def lookup_name(ctx: StageContext, name: str) -> dict:
-    c = ctx.container
+async def lookup_name(c, name: str) -> dict:
     jql = f'({c.settings.jira_feature_jql}) AND summary ~ "{jira_lists.safe_words(name)}" ORDER BY updated DESC'
     r = await jira_lists.read(c, jql, jira_lists.MAX_FOUND)
     if r["error"]:
@@ -66,6 +66,21 @@ async def lookup_name(ctx: StageContext, name: str) -> dict:
             "notes": ["No Jira issue matches this name. Enter the Jira key, keep the feature by name only, or exclude it."]}
 
 
+async def find_in_jira(c, name: str | None, key: str | None, issues: list[str]) -> dict:
+    """`issues`: those that were chosen for this feature before."""
+    if key:
+        res = await lookup_key(c, key)
+        res["jira_key"] = key
+        if res["resolution"] == "resolved" and name and canon_name(name) != canon_name(res.get("name") or ""):
+            res["notes"].append(f"You wrote '{name}'; Jira calls it '{res.get('name')}'. The Jira title is used.")
+        return res
+    if issues:
+        fields, problems = await read_issues(c, issues, name)
+        if fields:
+            return {"resolution": "resolved", **fields, "notes": [f"Uses the {len(issues)} Jira issues chosen for this feature before.", *problems]}
+    return await lookup_name(c, name)
+
+
 async def run(ctx: StageContext) -> StageOutcome:
     c = ctx.container
     with c.session_factory() as db:
@@ -75,7 +90,7 @@ async def run(ctx: StageContext) -> StageOutcome:
         if batch is None or batch.status != "saved":
             raise StageFailed("No saved import was found. Complete step 2 first.")
         entries = [dict(id=e.id, name=e.name, key=e.jira_key, url=e.url, notes=list(e.notes), status=e.status,
-                        aliases=list(e.aliases))
+                        aliases=list(e.aliases), files_only=e.files_only)
                    for e in db.scalars(select(ImportEntry).where(ImportEntry.batch_id == batch_id,
                                                                  ImportEntry.included.is_(True))
                                        .order_by(ImportEntry.position))
@@ -97,25 +112,18 @@ async def run(ctx: StageContext) -> StageOutcome:
     async def resolve(e: dict) -> dict:
         nonlocal done
         lbl = e["name"] or e["key"]
-        ctx.item(e["id"], lbl, "working", "looking up in Jira")
-        if not jira_on:
+        ctx.item(e["id"], lbl, "working", "uses uploaded files" if e["files_only"] else "looking up in Jira")
+        if e["files_only"]:
+            res = {"resolution": "manual", "notes": [files_only.NOTE]}
+        elif not jira_on:
             res = {"resolution": "manual", "notes": ["Kept by name: Jira is switched off for this project."]}
         elif not e["key"] and canon_name(e["name"] or "") in topics:
             res = {"resolution": "manual", "notes": ["A platform topic from the feature list; it has no Jira issue."]}
-        elif e["key"]:
-            res = await lookup_key(ctx, e["key"])
-            res["jira_key"] = e["key"]
-            if res["resolution"] == "resolved" and e["name"] and canon_name(e["name"]) != canon_name(res.get("name") or ""):
-                res["notes"].append(f"You wrote '{e['name']}'; Jira calls it '{res.get('name')}'. The Jira title is used.")
-        elif keys := before.get(canon_name(e["name"] or "")):
-            fields, problems = await read_issues(c, keys, e["name"])
-            res = {"resolution": "resolved", **fields, "notes": [
-                f"Uses the {len(keys)} Jira issues chosen for this feature before.", *problems]} if fields else await lookup_name(ctx, e["name"])
         else:
-            res = await lookup_name(ctx, e["name"])
+            res = await find_in_jira(c, e["name"], e["key"], before.get(canon_name(e["name"] or ""), []))
         done += 1
         state = {"resolved": "done", "manual": "done"}.get(res["resolution"], "warning")
-        detail = {"resolved": f"found {res.get('jira_key') or str(len(res.get('jira_issues') or [])) + ' issues'}", "manual": "kept by name",
+        detail = {"resolved": f"found {res.get('jira_key') or str(len(res.get('jira_issues') or [])) + ' issues'}", "manual": "uploaded files" if e["files_only"] else "kept by name",
                   "ambiguous": f"{len(res.get('candidates', []))} possible matches, choose",
                   "unmatched": "not found in Jira"}[res["resolution"]]
         ctx.item(e["id"], lbl, state, detail, pct=5 + 85 * done / total)
@@ -135,13 +143,13 @@ async def run(ctx: StageContext) -> StageOutcome:
             target["notes"].append(f"'{e['name'] or e['key']}' points to the same issue and was merged into it.")
             continue
         row = {"entry_ids": [e["id"]], "input_label": e["name"] or e["key"], "resolution": res["resolution"],
-               "jira_key": res.get("jira_key"), "jira_issues": res.get("jira_issues", []), "name": res.get("name") or e["name"],
+               "jira_key": res.get("jira_key"), "jira_issues": res.get("jira_issues", []), "name": res.get("name") or e["name"] or (e["key"] if e["files_only"] else None), "files_only": e["files_only"],
                "issue_type": res.get("issue_type"), "jira_status": res.get("jira_status"),
                "fix_versions": res.get("fix_versions", []), "parent_key": res.get("parent_key"),
                "jira_updated": res.get("jira_updated"), "candidates": res.get("candidates", []),
                "notes": [n for n in e["notes"] if "Looks similar" in n] + res.get("notes", []),
                "mock": bool(res.get("mock"))}
-        row["url"] = e["url"] or (jira_url(c.settings, row["jira_key"]) if row["jira_key"] and not row["mock"] else None)
+        row["url"] = None if e["files_only"] else e["url"] or (jira_url(c.settings, row["jira_key"]) if row["jira_key"] and not row["mock"] else None)
         if row["resolution"] == "resolved" and row["jira_key"]:
             by_key[row["jira_key"]] = row
         rows.append(row)
@@ -149,11 +157,20 @@ async def run(ctx: StageContext) -> StageOutcome:
     with c.session_factory() as db:
         # earlier documents of this run stay as versions of their feature, but are no longer this run's documents
         db.execute(update(DocumentVersion).where(DocumentVersion.run_id == ctx.run_id).values(is_latest=False))
-        db.execute(delete(Feature).where(Feature.run_id == ctx.run_id))
-        for i, row in enumerate(rows, 1):
-            db.add(Feature(run_id=ctx.run_id, position=i, **row))
+        old = {f.id: f for f in db.scalars(select(Feature).where(Feature.run_id == ctx.run_id))}
+        new = [Feature(run_id=ctx.run_id, position=i, **row) for i, row in enumerate(rows, 1)]
+        db.add_all(new)
         db.flush()
+        for s in db.scalars(select(Source).where(Source.feature_id.in_(list(old)), Source.origin == "manual")).all():
+            if files_only.is_upload(s) and (f := next((n for n in new if set(n.entry_ids) & set(old[s.feature_id].entry_ids)
+                                                       or canon_name(n.name or n.input_label) == canon_name(old[s.feature_id].name or old[s.feature_id].input_label)), None)):
+                s.feature_id = f.id      # uploaded files stay with their feature
+        db.flush()
+        db.execute(delete(Feature).where(Feature.id.in_(list(old))))
+        db.expire_all()
         master.link_run(db, ctx.run_id)
+        for f in new:
+            files_only.bring_uploads(db, f)
         db.commit()
 
     counts = {k: sum(1 for r in rows if r["resolution"] == k) for k in ("resolved", "manual", "ambiguous", "unmatched")}

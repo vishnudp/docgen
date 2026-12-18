@@ -4,6 +4,7 @@ import { DocsSite, type DocsRoute } from "./DocsSite";
 import { Guide } from "./Guide";
 import { DocsSourceContext, type DocsSource } from "./docsSource";
 import { searchSections, type Section } from "./publicSearch";
+import type { Site } from "./types";
 import "./styles.css";
 
 /** The public documentation site of one project. It reads files that the app wrote (backend/app/domain/public_site.py); there is no server behind it.
@@ -36,9 +37,11 @@ const links = <><a href="#/guide">How to use</a>{inApp && <a href="/#login">Log 
 
 /** The top of How to use. */
 function Bar() {
+  const [org, setOrg] = useState<Site["organisation"]>();
+  useEffect(() => { source.site("", true).then((s) => setOrg(s.organisation)).catch(() => undefined); }, []);
   return (
     <header className="topbar">
-      <div className="brand"><span className="brand__mark" aria-hidden="true" /><span>Documentation</span></div>
+      <div className="brand">{org?.logo ? <img className="brand__logo" src={org.logo} alt={org.name} /> : <span className="brand__mark" aria-hidden="true" />}<span>Documentation</span></div>
       <nav className="topnav" aria-label="Main">
         <a href="#/">Docs site</a>
         <a href="#/guide" aria-current="page">How to use</a>

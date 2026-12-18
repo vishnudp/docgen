@@ -53,6 +53,8 @@ def list_models(workspace_id: str | None = None, project_id: str | None = None, 
     online_ok, online_why = c.router.online_allowed(policy)
     out = []
     for alias, m in c.router.config.models.items():
+        if c.router.only is not None and alias not in c.router.only:      # another organisation's affair
+            continue
         out.append({
             "alias": alias, "provider": m.provider, "model": m.model or None, "locality": m.locality,
             "configured": m.configured, "allowed": alias in allowed,
@@ -75,7 +77,7 @@ def list_models(workspace_id: str | None = None, project_id: str | None = None, 
             "tasks": [{**t, "chain": chain(t["route"], plain), "now": chain(t["route"], policy), "models": sorted(allowed, key=list(why).index)}
                       for t in [*TASKS, *_documents(db, workspace_id or project_id)]],
             "by_rules": [{"no": s.no, "title": s.title} for s in STAGES if s.no not in MODEL_STEPS],
-            "rovo": rovo.setup() if isinstance(rovo, RovoProvider) else None}
+            "rovo": rovo.setup() if isinstance(rovo, RovoProvider) and any(m.provider == "rovo" and (c.router.only is None or a in c.router.only) for a, m in c.router.config.models.items()) else None}
 
 
 @router.get("/routes")

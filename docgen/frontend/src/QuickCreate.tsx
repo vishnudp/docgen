@@ -156,7 +156,7 @@ function Form({ ws, setWs, workspaces, name: startName, onOpen }: Props & { ws: 
         {exampleRepos.length > 0 && (
           <div className="notice notice--warn small">
             <p>GitHub is not connected, so the code and branches of {exampleRepos.map((r) => r.full_name).join(", ")} are made up. For your real
-              system, set <code>GITHUB_TOKEN</code> in <code>backend/.env</code> and restart the backend. Documents from notes and links alone work without it.</p>
+              system, an administrator connects it under <a href="#organisation/connections">Organisation, Connections</a>. Documents from notes and links alone work without it.</p>
             <label className="check"><input type="checkbox" checked={example} onChange={(e) => setExample(e.target.checked)} />
               <span>Try it with made-up example code. The documents will say so.</span></label>
           </div>

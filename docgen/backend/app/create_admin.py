@@ -1,4 +1,4 @@
-"""The first account of an installation with sign-in: `python -m app.create_admin NAME`. Asks for the password."""
+"""The first account of an installation with sign-in, administrator of the platform and of its first organisation: `python -m app.create_admin NAME`. Asks for the password."""
 from __future__ import annotations
 
 import getpass
@@ -30,7 +30,7 @@ def main() -> None:
     upgrade_to_head(engine)
     with Session(engine) as db:
         try:
-            user = create(db, sys.argv[1], sys.argv[1], password, True, "command line").user
+            user = create(db, sys.argv[1], sys.argv[1], password, True, "command line", platform=True).user
         except HTTPException as e:
             sys.exit(str(e.detail))
     print(f"Created the administrator '{user}'." + ("" if settings.auth_mode == "password" else " Set AUTH_MODE=password to switch the sign-in on."))

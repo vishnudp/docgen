@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { BranchPicker } from "../components/BranchPicker";
 import { ExpandAll } from "../components/ExpandAll";
+import { OcrNote } from "../components/OcrNote";
+import { ReadFrom, ReadFromAll, toolsOf } from "../components/ReadFrom";
 import { KINDS, RepoCatalog } from "../components/RepoCatalog";
 import { StageShell, type StepProps } from "../components/StageShell";
 import type { Expectation, FeatureRepo, FeatureSources, Postman, Repo, SourceRow } from "../types";
@@ -19,6 +21,8 @@ const DOC_TYPES: [string, string][] = [
 const needsAttention = (f: FeatureSources) => f.expectations.some((e) => e.status !== "met" && !e.can_continue);
 
 export function Stage06Sources(props: StepProps) {
+  const tools = toolsOf(props.integrations);
+  const [note, setNote] = useState<string | null>(null);
   const { runId, workspaceId, stage } = props;
   const [data, setData] = useState<{ features: FeatureSources[]; shared_postman: Postman[] } | null>(null);
   const [repos, setRepos] = useState<Repo[]>([]);
@@ -48,6 +52,11 @@ export function Stage06Sources(props: StepProps) {
     try { await fn(); await reload(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
+  const readFrom = (ids: string[] | null, filesOnly: boolean) => act(async () => {
+    const r = await api.setFilesOnly(runId, ids, filesOnly);
+    setNote(filesOnly ? null : `${r.discover_again ? `Press "Discover sources again" below, so that ${tools} can be read.` : ""}${r.undecided.length ? ` No certain match in Jira for ${r.undecided.join(", ")}: choose the issues in step 3.` : ""}`.trim() || null);
+  });
+
   return (
     <StageShell {...props} changeKey={version} confirmLabel="Confirm sources" nextTitle="Gate A" hasOutput
       runExtras={stage?.output ? undefined : <RepoCatalog repos={repos} busy={busy} runId={runId} workspaceId={workspaceId} act={act} branches />}>
@@ -69,9 +78,11 @@ export function Stage06Sources(props: StepProps) {
                 <ExpandAll ids={data.features.map((f) => f.feature.id)} isOpen={(id) => !!open[id]}
                   setAll={(v) => setOpen(Object.fromEntries(data.features.map((f) => [f.feature.id, v])))} />
               </div>
+              {editable && <ReadFromAll total={data.features.length} files={data.features.filter((f) => f.feature.files_only).length} tools={tools} busy={busy} onAll={(v) => readFrom(null, v)} />}
+              {note && <p className="notice small" role="status">{note}</p>}
               {data.features.map((f) => (
                 <FeatureBlock key={f.feature.id} f={f} open={!!open[f.feature.id]} setOpen={(v) => setOpen((o) => ({ ...o, [f.feature.id]: v }))}
-                  workspaceId={workspaceId} runId={runId} editable={editable} busy={busy} act={act} />
+                  workspaceId={workspaceId} runId={runId} editable={editable} busy={busy} act={act} tools={tools} readFrom={(v) => readFrom([f.feature.id], v)} />
               ))}
             </>
           )}
@@ -83,7 +94,8 @@ export function Stage06Sources(props: StepProps) {
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>;
 
-function FeatureBlock({ f, open, setOpen, workspaceId, runId, editable, busy, act }: {
+function FeatureBlock({ f, open, setOpen, workspaceId, runId, editable, busy, act, tools, readFrom }: {
+  tools: string; readFrom: (filesOnly: boolean) => void;
   f: FeatureSources; open: boolean; setOpen: (v: boolean) => void; workspaceId: string; runId: string; editable: boolean; busy: boolean; act: Act;
 }) {
   const groups = Object.entries(f.sources.reduce<Record<string, SourceRow[]>>((acc, s) => {
@@ -94,7 +106,7 @@ function FeatureBlock({ f, open, setOpen, workspaceId, runId, editable, busy, ac
     <details className="feature-block" open={open} onToggle={(e) => { if (e.target === e.currentTarget && e.currentTarget.open !== open) setOpen(e.currentTarget.open); }}>
       <summary>
         <span className="card__title">{f.feature.label}</span>
-        <span className="muted small"> {f.sources.filter((s) => s.included).length} sources included,
+        <span className="muted small"> {f.sources.filter((s) => s.included).length} sources included{f.feature.files_only ? ", uploaded files only" : ""},
           {" "}{f.repositories.filter((r) => r.included).length} repositories{needsAttention(f)
             ? <span className="bad">, needs attention</span> : ""}</span>
       </summary>
@@ -104,6 +116,7 @@ function FeatureBlock({ f, open, setOpen, workspaceId, runId, editable, busy, ac
         {f.expectations.map((e) => <ExpectationRow key={e.key} e={e} runId={runId} fid={f.feature.id} editable={editable} busy={busy} act={act} />)}
       </ul>
 
+      {editable && <ReadFrom label={f.feature.label} filesOnly={f.feature.files_only} tools={tools} busy={busy} onChange={readFrom} />}
       {editable && <AddDocuments runId={runId} fid={f.feature.id} busy={busy} act={act} />}
 
       <h3>Sources</h3>
@@ -204,6 +217,7 @@ function AddDocuments({ runId, fid, busy, act }: { runId: string; fid: string; b
           Upload files (PDF, Word, text, images)
         </label>
       </div>
+      <OcrNote runId={runId} />
       <div aria-live="polite">
         {note && <p className="small">{note}</p>}
         {problems.map((p) => <p key={p} className="field__error">{p}</p>)}

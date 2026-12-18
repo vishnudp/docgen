@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_actor, get_container, get_db
 from app.api.sources import _head
 from app.container import Container
-from app.domain import docbuild, gap, ui_check
+from app.domain import docbuild, gap, tickets, ui_check
 from app.domain.branches import feature_terms
 from app.domain.docsite import slug
 from app.domain.issues import jira_keys
@@ -25,7 +25,7 @@ from app.pipeline.gap_sdd import BY, SDD, update_sdd
 from app.pipeline.handlers.stage06_sources import RepoCache, match_repositories
 from app.pipeline.handlers.stage13_generate import latest
 from app.pipeline.stages import STAGE_BY_NO
-from app.roles import EDIT_ROLES, require
+from app.roles import require
 
 router = APIRouter(prefix="/api/runs/{run_id}/gap", tags=["GAP analysis"])
 AFTER = 10      # its approved requirements are what the code is compared with
@@ -74,7 +74,7 @@ def _summary(db: Session, st: State) -> dict:
     run_id = st.run_id
     return {"feature_id": st.feature["feature_id"], "label": st.feature["label"], "requirements": len(st.reqs),
             "files": len({i.meta.get("doc") for i in st.code.items.values() if i.pool == "CODE"}), "has_code": bool(st.code.items),
-            "counts": gap.counts(st.items), "waiting": len(todo), "checked_by_model": sum(1 for i in st.items if i["method"] == "model"),
+            "counts": gap.counts(st.items), "actions": tickets.actions(st.items), "waiting": len(todo), "checked_by_model": sum(1 for i in st.items if i["method"] == "model"),
             "calls_all": len(st.batches(todo)), "calls_first": len(st.batches(todo[:FIRST])),
             "code_from": st.code_from, "repositories": _choice(db, st), "words": ((st.row.code if st.row else None) or {}).get("words") or [],
             "sdd": _sdd(db, run_id, st.feature["feature_id"]), "playwright": _screens(st), **_live(st.row)}
@@ -157,7 +157,7 @@ class CheckIn(BaseModel):
 @router.post("/{fid}", status_code=202)
 async def start(run_id: str, fid: str, body: CheckIn, db: Session = Depends(get_db), c: Container = Depends(get_container),
                 actor: str = Depends(get_actor)):
-    require(db, run_id, actor, EDIT_ROLES, "run the GAP analysis")
+    require(db, run_id, actor, "work", "run the GAP analysis")
     if not _available(db, run_id):
         raise HTTPException(409, f"The GAP analysis is offered when step {AFTER} ({STAGE_BY_NO[AFTER].title}) is finished.")
     if c.jobs.is_running(job_key(run_id, fid)):
@@ -204,7 +204,7 @@ async def start(run_id: str, fid: str, body: CheckIn, db: Session = Depends(get_
 
 @router.post("/{fid}/stop")
 async def stop(run_id: str, fid: str, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
-    require(db, run_id, actor, EDIT_ROLES, "stop the GAP analysis")
+    require(db, run_id, actor, "work", "stop the GAP analysis")
     await c.jobs.cancel(job_key(run_id, fid))
     db.rollback()      # read what the job has just written
     if (row := row_of(db, run_id, fid)) and row.status == "running":     # cancelled before it began
@@ -221,7 +221,7 @@ class OverrideIn(BaseModel):
 @router.patch("/{fid}/{req_id}")
 def override(run_id: str, fid: str, req_id: str, body: OverrideIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """A person's own result for a requirement. The result found before stays visible."""
-    require(db, run_id, actor, set(STAGE_BY_NO[15].gate_roles), "change GAP results")
+    require(db, run_id, actor, "gap_results", "change GAP results")
     st = _state(db, run_id, fid)
     if req_id not in st.reqs:
         raise HTTPException(404, "Requirement not found.")

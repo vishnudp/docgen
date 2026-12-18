@@ -12,7 +12,7 @@ from collections import Counter
 from sqlalchemy import select
 
 from app.domain.baselines import approved, create_draft
-from app.domain.publication import pr_body
+from app.domain.publication import moved_since, pr_body
 from app.domain.storage import run_dir
 from app.models import Approval, Publication
 from app.pipeline.context import StageContext, StageFailed, StageOutcome
@@ -57,7 +57,7 @@ async def publish(ctx: StageContext) -> StageOutcome:
         p = db.get(Publication, b.snapshot["publication_id"])
         p.status, p.error = "publishing", None
         db.commit()
-        plan = {"repo": p.repo, "base_branch": p.base_branch, "branch": p.branch, "files": list(p.files),
+        plan = {"repo": p.repo, "base_branch": p.base_branch, "branch": p.branch, "files": list(p.files), "base_sha": p.base_sha,
                 "bundle": p.bundle_path, "nav": p.link_report.get("nav", ""), "pid": p.id}
         approvals = [{"stage": f"step {a.stage_no}", "actor": a.actor, "at": a.at.strftime("%Y-%m-%d %H:%M UTC")}
                      for a in db.scalars(select(Approval).where(Approval.run_id == ctx.run_id,
@@ -85,6 +85,15 @@ async def publish(ctx: StageContext) -> StageOutcome:
     base = await t.call("git.get_commit", {"repo": plan["repo"], "ref": plan["base_branch"]})
     if not base.ok:
         raise fail(f"Could not read {plan['base_branch']}: {base.error}")
+    # The differences that were approved are against the branch as it was then. A file that changed since would be overwritten.
+    moved, why = await moved_since(t, plan["repo"], plan["base_sha"], base.data["sha"], [f["path"] for f in changed])
+    if why:
+        raise fail(f"{plan['base_branch']} has changed since the preview, and it could not be checked whether that concerns these files: {why}. "
+                   "Nothing was published. Run step 16 again.")
+    if moved:
+        more = f" and {len(moved) - 5} more" if len(moved) > 5 else ""
+        raise fail(f"Somebody changed {', '.join(moved[:5])}{more} in {plan['base_branch']} after the preview was made. Nothing was published, so that their change is not "
+                   "overwritten. Run step 16 again to see the new differences, then approve them.")
     ctx.item(steps[0], "Read base branch", "done", f"{plan['base_branch']} at {base.data['sha'][:10]}", pct=15)
     ctx.item(steps[1], "Write files", "working", f"{len(changed)} file(s)")
     files = [{"path": f["path"], "content": (bundle / f["path"]).read_text(encoding="utf-8")} for f in changed]

@@ -13,6 +13,10 @@ from app.models import Approval, DocumentVersion, Feature, LLMCall, PipelineRun,
 from app.pipeline.context import StageContext, StageOutcome
 
 
+CONFLICT = ("The pull request cannot be merged: the same lines were changed in the docs repository meanwhile. Solve the conflict on GitHub, "
+            "or close the pull request and run steps 16 and 17 again.")
+
+
 async def refresh_pr(container, run_id: str) -> Publication | None:
     with container.session_factory() as db:
         p = db.scalar(select(Publication).where(Publication.run_id == run_id, Publication.status == "published")
@@ -22,6 +26,7 @@ async def refresh_pr(container, run_id: str) -> Publication | None:
         r = await container.tools.call("git.get_pull", {"repo": p.repo, "number": p.pr_number})
         if r.ok:
             p.pr_state = r.data["state"]
+            p.link_report = {**p.link_report, "pr_conflict": bool(r.data.get("conflict")) and p.pr_state == "open"}
             if p.pr_state == "merged":
                 for f in p.files:
                     v = db.get(DocumentVersion, f.get("doc_version_id")) if f.get("doc_version_id") else None
@@ -101,6 +106,8 @@ async def run(ctx: StageContext) -> StageOutcome:
                  f"{len(f['documents'])} document(s)" + (f", {gaps} part(s) not stated in the sources" if gaps else ""))
     (run_dir(ctx.run_id) / "completion-report.md").write_text(md, encoding="utf-8")
     warnings = []
+    if p and p.link_report.get("pr_conflict"):
+        warnings.append(CONFLICT)
     if p and p.pr_state == "open":
         warnings.append("The pull request is still open. Documents are marked published once it is merged; refresh "
                         "this step after merging.")

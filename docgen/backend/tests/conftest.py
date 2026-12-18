@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import uuid
 from collections.abc import Callable
 
 import pytest
@@ -66,8 +68,25 @@ def default_responder(alias: str, req: LLMRequest) -> str:
 
 
 @pytest.fixture
-def settings(tmp_path) -> Settings:
-    return Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}", use_mock_integrations=True,
+def database_url(tmp_path):
+    """SQLite, or a new database for each test on the server TEST_POSTGRES, such as postgresql+psycopg://postgres:test@localhost:5432."""
+    server = os.environ.get("TEST_POSTGRES")
+    if not server:
+        yield f"sqlite:///{tmp_path / 'test.db'}"
+        return
+    from sqlalchemy import create_engine, text
+    name, admin = f"t_{uuid.uuid4().hex}", create_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f"CREATE DATABASE {name}"))
+    yield f"{server}/{name}"
+    with admin.connect() as conn:
+        conn.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
+    admin.dispose()
+
+
+@pytest.fixture
+def settings(tmp_path, database_url) -> Settings:
+    return Settings(database_url=database_url, use_mock_integrations=True,
                     process_workers=1, requirement_mode="thorough", io_concurrency=4, redis_url=None,
                     cache_path=str(tmp_path / "cache.db"), storage_dir=str(tmp_path / "storage"), public_site_dir=str(tmp_path / "public"))
 

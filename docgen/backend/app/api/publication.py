@@ -16,7 +16,7 @@ from app.imports.parser import canon_name
 from app.models import Feature, ImportBatch, PipelineRun, Publication, SourceChangeEvent, StageRun
 from app.pipeline import engine
 from app.pipeline.executor import execute_stage
-from app.pipeline.handlers.stage18_complete import refresh_pr
+from app.pipeline.handlers.stage18_complete import CONFLICT, refresh_pr
 from app.roles import require
 
 router = APIRouter(prefix="/api", tags=["steps 16-19"])
@@ -67,7 +67,7 @@ def bundle(run_id: str):
 async def refresh(run_id: str, db: Session = Depends(get_db), c: Container = Depends(get_container)):
     _run(db, run_id)
     p = await refresh_pr(c, run_id)
-    return {"pr_state": p.pr_state if p else None, "pr_url": p.pr_url if p else None}
+    return {"pr_state": p.pr_state if p else None, "pr_url": p.pr_url if p else None, "conflict": CONFLICT if p and p.link_report.get("pr_conflict") else None}
 
 
 @router.get("/runs/{run_id}/report.md")
@@ -103,7 +103,7 @@ class DismissIn(BaseModel):
 
 @router.post("/runs/{run_id}/changes/dismiss")
 def dismiss(run_id: str, body: DismissIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
-    require(db, run_id, actor, {"admin", "documentation_lead"}, "dismiss source changes")
+    require(db, run_id, actor, "publish", "dismiss source changes")
     rows = db.scalars(select(SourceChangeEvent).where(SourceChangeEvent.run_id == run_id,
                                                       SourceChangeEvent.id.in_(body.ids))).all()
     for e in rows:
@@ -124,7 +124,7 @@ async def update_run(run_id: str, body: UpdateRunIn, db: Session = Depends(get_d
     """Start a new run for the features these changes affect: step 1 is carried over, step 2 imports the
     features with Update preset and the affected documents recommended, with the change as the reason."""
     old = _run(db, run_id)
-    require(db, run_id, actor, {"admin", "documentation_lead"}, "start an update run")
+    require(db, run_id, actor, "publish", "start an update run")
     evs = db.scalars(select(SourceChangeEvent).where(SourceChangeEvent.run_id == run_id,
                                                      SourceChangeEvent.id.in_(body.event_ids),
                                                      SourceChangeEvent.status == "open")).all()

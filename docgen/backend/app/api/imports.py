@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_container, get_db
+from app.api.deps import get_actor, get_container, get_db
 from app.api.schemas import EntryToggleIn, ImportCreateIn, ImportPreviewIn
 from app.cache import make_key
 from app.container import Container
@@ -20,6 +20,7 @@ from app.models import ImportBatch, ImportEntry, PipelineRun, Workspace
 from app.pipeline import engine
 from app.pipeline.executor import execute_stage
 from app.pipeline.handlers.stage02_import import jira_hosts
+from app.roles import require
 
 router = APIRouter(prefix="/api", tags=["step 2: import"])
 STAGE = 2
@@ -48,16 +49,17 @@ def _batch_out(b: ImportBatch, with_entries: bool = False) -> dict:
             "id": e.id, "position": e.position, "kind": e.kind, "status": e.status, "name": e.name,
             "aliases": e.aliases, "jira_key": e.jira_key, "url": e.url, "raw_values": e.raw_values,
             "lines": e.lines, "sources": e.sources, "merged_count": e.merged_count, "notes": e.notes,
-            "possible_duplicate_of": e.possible_duplicate_of, "included": e.included,
+            "possible_duplicate_of": e.possible_duplicate_of, "included": e.included, "files_only": e.files_only,
         } for e in b.entries]
     return out
 
 
 @router.post("/runs/{run_id}/imports/preview")
 async def preview(run_id: str, body: ImportPreviewIn, db: Session = Depends(get_db),
-                  c: Container = Depends(get_container)):
+                  c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Stateless, fast parse for the live preview while the user types. Cached by input hash."""
     _run(db, run_id)
+    require(db, run_id, actor, "work", "add features")
     _check_size(body)
     browse = [b.model_dump() for b in body.browse_items]
     key = make_key("import-preview", text=body.text, browse=browse, split=body.split_commas,
@@ -161,9 +163,10 @@ async def by_release(run_id: str, refresh: bool = False, db: Session = Depends(g
 
 @router.post("/runs/{run_id}/imports", status_code=202)
 async def create_import(run_id: str, body: ImportCreateIn, db: Session = Depends(get_db),
-                        c: Container = Depends(get_container)):
+                        c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """Save the batch first (nothing pasted is ever lost), then start step 2 on it."""
     run = _run(db, run_id)
+    require(db, run_id, actor, "work", "add features")
     _check_size(body)
     if not body.text.strip() and not body.browse_items:
         raise HTTPException(422, "Paste at least one feature or pick one from Jira.")
@@ -172,7 +175,7 @@ async def create_import(run_id: str, body: ImportCreateIn, db: Session = Depends
         raise HTTPException(409, why)
     browse = [b.model_dump() for b in body.browse_items]
     batch = ImportBatch(workspace_id=run.workspace_id, run_id=run_id, name=body.name, raw_text=body.text,
-                        browse_items=browse, options={"split_commas": body.split_commas},
+                        browse_items=browse, options={"split_commas": body.split_commas, **({"files_only": True} if body.files_only else {})},
                         text_sha256=hashlib.sha256(body.text.encode()).hexdigest(), status="processing")
     db.add(batch)
     db.flush()
@@ -203,11 +206,12 @@ def get_import(batch_id: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/imports/{batch_id}/entries")
-def toggle_entries(batch_id: str, body: EntryToggleIn, db: Session = Depends(get_db)):
-    """Include or exclude entries. Allowed until step 3 has used this batch."""
+def toggle_entries(batch_id: str, body: EntryToggleIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
+    """Include or exclude entries, or choose where their documents come from. Allowed until step 3 has used this batch."""
     b = db.get(ImportBatch, batch_id)
     if b is None:
         raise HTTPException(404, "Import batch not found.")
+    require(db, b.run_id, actor, "work", "change the feature list")
     if b.status != "saved":
         raise HTTPException(409, f"This batch is {b.status}; only the active saved batch can be changed.")
     nxt = engine.get_stage(db, b.run_id, STAGE + 1)
@@ -220,12 +224,15 @@ def toggle_entries(batch_id: str, body: EntryToggleIn, db: Session = Depends(get
     if body.included and any(e.status == "not_a_feature" for e in entries):
         raise HTTPException(422, "Lines that are not features cannot be included.")
     for e in entries:
-        e.included = body.included
+        if body.included is not None:
+            e.included = body.included
+        if body.files_only is not None:
+            e.files_only = body.files_only
     db.flush()
     included = db.scalars(select(ImportEntry).where(ImportEntry.batch_id == batch_id,
                                                     ImportEntry.included.is_(True))).all()
     b.stats = {**b.stats, "included": len(included)}
     engine.audit(db, "import.entries_toggled", run_id=b.run_id, batch_id=batch_id, count=len(entries),
-                 included=body.included)
+                 **body.model_dump(include={"included", "files_only"}, exclude_none=True))
     db.commit()
     return {"updated": len(entries), "included_total": len(included)}

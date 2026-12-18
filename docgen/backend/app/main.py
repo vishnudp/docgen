@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import (auth, confluence, documents, features, gap, imports, integrations, library, llm, members, metrics, outputs, projects, public_site, publication, runs,
+from app.api import (added_models, auth, confluence, documents, features, gap, gap_actions, imports, integrations, library, llm, members, metrics, organisations, outputs, projects, public_site, publication, roles, runs,
                      site, sources, ui, ui_sign_in, workflow, workspaces, writing)
 from app import langfuse, shutdown
 from app.auth import guard
@@ -59,12 +59,13 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     s = container.settings if container else settings
     closed = {"docs_url": None, "redoc_url": None, "openapi_url": None} if s.auth_mode == "password" else {}
-    app = FastAPI(title="iGOT Documentation Pipeline", version="1.0.0", lifespan=lifespan, dependencies=[Depends(guard)], **closed)
+    app = FastAPI(title="Documentation Pipeline", version="1.0.0", lifespan=lifespan, dependencies=[Depends(guard)], **closed)
     app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"])
     for r in (workspaces.router, members.router, runs.router, workflow.router, imports.router, features.router,
-              gap.router, ui.router, ui_sign_in.router, sources.router, outputs.router, documents.router, publication.router, llm.router,
-              integrations.router, library.router, writing.router, projects.router, site.router, public_site.router, confluence.router, metrics.router, auth.router):
+              gap.router, gap_actions.router, ui.router, ui_sign_in.router, sources.router, outputs.router, documents.router, publication.router, llm.router,
+              integrations.router, library.router, writing.router, projects.router, site.router, public_site.router, confluence.router, metrics.router, auth.router,
+              organisations.router, organisations.platform, roles.organisation, roles.project, added_models.platform, added_models.organisation):
         app.include_router(r)
 
     @app.get("/api/health")

@@ -35,7 +35,7 @@ def issue_fields(data: dict) -> dict:
 def feature_out(f: Feature) -> dict:
     return {k: getattr(f, k) for k in (
         "id", "master_id", "position", "entry_ids", "input_label", "resolution", "jira_key", "jira_issues", "name", "issue_type", "jira_status",
-        "fix_versions", "parent_key", "jira_updated", "url", "candidates", "notes", "mock", "action", "action_ack",
+        "fix_versions", "parent_key", "jira_updated", "url", "candidates", "notes", "mock", "files_only", "action", "action_ack",
         "existing_docs", "doc_mode", "documents", "recommendations")} | {"label": label(f)}
 
 

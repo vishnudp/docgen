@@ -16,13 +16,13 @@ from app.domain import catalog, jira_lists, master, project, public_site, swagge
 from app.domain.delete_project import delete_rows
 from app.domain.project import ProjectSettings
 from app.domain.storage import delete_run_files
-from app.models import DocumentVersion, MasterFeature, PipelineRun, PromptVersion, Workspace
+from app.models import DocumentVersion, LLMCall, MasterFeature, PipelineRun, PromptVersion, Tenant, Workspace
 from app.pipeline import engine
-from app.roles import EDIT_ROLES, require
+from app.roles import require
+from app.tenancy import month
 from app.tools.factory import SUPPORTED_INTEGRATIONS
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
-SETTINGS_ROLES = {"admin", "documentation_lead"}
 
 
 def get_project(db: Session, ws_id: str) -> Workspace:
@@ -42,11 +42,12 @@ def overview(request: Request, db: Session = Depends(get_db)):
             DocumentVersion.doc_key, DocumentVersion.code))), func.max(DocumentVersion.created_at)).join(
         PipelineRun, PipelineRun.id == DocumentVersion.run_id).group_by(PipelineRun.workspace_id)
     docs = {r[0]: r[1:] for r in db.execute(held)}
-    if (works := workable(request)) is not None:       # a reader only knows of approved documents
+    works, mine = workable(request), visible(request)
+    if mine - works:       # a reader only knows of approved documents
         ok = {r[0]: r[1:] for r in db.execute(held.where(DocumentVersion.status.in_(("approved", "published"))))}
         docs = {w: d for w, d in docs.items() if w in works} | {w: d for w, d in ok.items() if w not in works}
     return {"projects": {w: {"features": feats.get(w, 0), "documents": docs.get(w, (0, None))[0], "latest_at": docs.get(w, (0, None))[1]}
-                         for w in db.scalars(select(Workspace.id)) if (mine := visible(request)) is None or w in mine}}
+                         for w in db.scalars(select(Workspace.id)) if w in mine}}
 
 
 class ArchiveIn(BaseModel):
@@ -57,7 +58,7 @@ class ArchiveIn(BaseModel):
 def archive(ws_id: str, body: ArchiveIn, db: Session = Depends(get_db), actor: str = Depends(get_actor)):
     """An archived project keeps everything; it is only left out of the lists."""
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "archive this project")
+    require(db, ws_id, actor, "settings", "archive this project")
     ws.archived = body.archived
     engine.audit(db, "workspace.archived" if body.archived else "workspace.restored", workspace_id=ws_id, actor=actor)
     db.commit()
@@ -70,18 +71,24 @@ async def delete_project(ws_id: str, db: Session = Depends(get_db), c: Container
     """Delete a project for good: features, runs, documents, settings, prompt and files. Pages that were already
     published are not touched. Runs on the event loop without waiting, so no step can start in between."""
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, {"admin"}, "delete this project")
+    require(db, ws_id, actor, "delete_project", "delete this project")
     runs = list(db.scalars(select(PipelineRun.id).where(PipelineRun.workspace_id == ws_id)))
     if c.jobs.busy(runs):
         raise HTTPException(409, "A step of this project is still running. Delete the project when it has finished.")
     name = ws.name
+    used = int(db.scalar(select(func.sum(func.coalesce(LLMCall.input_tokens, 0) + func.coalesce(LLMCall.output_tokens, 0)))
+                         .where(LLMCall.run_id.in_(runs), LLMCall.at >= month(), LLMCall.cache_hit.is_(False))) or 0)
+    if used:       # its records go, what it used this month still counts
+        t, now = db.get(Tenant, ws.tenant_id), f"{month():%Y-%m}"
+        t.deleted_usage = {now: (t.deleted_usage or {}).get(now, 0) + used}
+        db.flush()
     db.expunge_all()
     delete_rows(db, ws_id)
     engine.audit(db, "workspace.deleted", workspace_id=ws_id, actor=actor, name=name, runs=len(runs))
     db.commit()
     for run_id in runs:
         delete_run_files(run_id)
-    public_site.remove(c.settings, ws_id)
+    public_site.remove(c.settings, ws_id, public_site.paths(db))
     return {"deleted": ws_id}
 
 
@@ -110,7 +117,7 @@ def get_settings(ws_id: str, db: Session = Depends(get_db), c: Container = Depen
 def put_settings(ws_id: str, body: ProjectSettings, db: Session = Depends(get_db), c: Container = Depends(get_container),
                  actor: str = Depends(get_actor)):
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "change the project settings")
+    require(db, ws_id, actor, "settings", "change the project settings")
     if any(re.match(r"[0-9a-f]{8}-", r.sign_in or "") and not r.sign_in.startswith(f"{ws.id[:8]}-") for p in body.portals for r in p.roles):
         raise HTTPException(422, "A role uses the sign-in of another project. Sign in again for this project.")
     before, ws.settings = ws.settings, {k: v for k, v in body.model_dump().items() if v is not None and v != []}
@@ -143,7 +150,7 @@ class SwaggerIn(BaseModel):
 async def check_swagger(ws_id: str, body: SwaggerIn, db: Session = Depends(get_db), c: Container = Depends(get_container), actor: str = Depends(get_actor)):
     """What a Swagger link gives, before it is saved."""
     get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "change the project settings")
+    require(db, ws_id, actor, "settings", "change the project settings")
     try:
         meta = swagger.summarize(await swagger.read(body.url, c.settings.swagger_private_hosts))
     except ValueError as e:
@@ -189,7 +196,7 @@ async def add_jira_features(ws_id: str, body: JiraAddIn, db: Session = Depends(g
                             actor: str = Depends(get_actor)):
     """Put these Jira features in the project's feature list. Returns all of them, also those already in it."""
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, EDIT_ROLES, "change the feature list")
+    require(db, ws_id, actor, "work", "change the feature list")
     names = {i["key"]: i["fields"].get("summary") for i in (await jira_features(c, db, ws, body.release, False))["issues"]}
     if missing := [k for k in body.keys if not names.get(k)]:
         raise HTTPException(409, f"Jira no longer lists {', '.join(missing[:5])} in {body.release}. Load the list again.")
@@ -233,7 +240,7 @@ def put_prompt(ws_id: str, body: PromptIn, db: Session = Depends(get_db), c: Con
                actor: str = Depends(get_actor)):
     """Save the prompt as a new version. Documents that exist are not touched."""
     ws = get_project(db, ws_id)
-    require(db, ws_id, actor, SETTINGS_ROLES, "change the master prompt")
+    require(db, ws_id, actor, "settings", "change the master prompt")
     default = c.prompts.get(project.PROMPT_ID).master
     text = None if body.text.strip() == default else body.text.strip()
     docs = {k: v.strip() for k, v in body.documents.items() if v.strip()}

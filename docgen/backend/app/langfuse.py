@@ -87,7 +87,7 @@ async def send(container) -> int:
             def next_ones():
                 with container.session_factory() as db:
                     ids = set(db.scalars(select(LLMCall.id).where(LLMCall.traced_at.is_(None)).order_by(LLMCall.at).limit(BATCH)))
-                    return metrics.read(db, ids=ids) if ids else []
+                    return metrics.read(db, None, ids=ids) if ids else []
             calls = await asyncio.to_thread(next_ones)
             if not calls:
                 return sent

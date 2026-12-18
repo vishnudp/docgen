@@ -15,9 +15,7 @@ class AnthropicProvider(LLMProvider):
     """JSON is enforced by the prompt contract and the output guard (structured_output: prompt)."""
 
     async def complete(self, model: ModelConfig, req: LLMRequest, on_tokens=None) -> LLMResponse:
-        key = self.cfg.api_key
-        if not key:
-            raise ProviderError(f"missing API key env {self.cfg.api_key_env}")
+        key = await self.ready()
         body = {
             "model": model.model,
             "max_tokens": req.max_tokens + THINKING,        # no temperature: the API refuses it since October 2026
@@ -50,5 +48,5 @@ class AnthropicProvider(LLMProvider):
         if not model.configured:
             return False, "no model id configured"
         if not self.cfg.api_key:
-            return False, f"set {self.cfg.api_key_env} to enable"
+            return False, f"set {self.cfg.api_key_env} to enable" if self.cfg.api_key_env else "its key is missing"
         return True, "credentials present (reachability checked by probe)"

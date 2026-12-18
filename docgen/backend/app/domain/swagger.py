@@ -257,7 +257,7 @@ def outline(spec: dict, ops: list[dict], listed: list[dict]) -> dict:
 
 # ------------------------------------------------------------------ reading from a link
 
-async def _allowed(url: str, private: set[str], setting: str = "SWAGGER_PRIVATE_HOSTS", instead: str = " Download the Swagger file and upload it here instead.") -> None:
+async def check_address(url: str, private: set[str] = frozenset(), setting: str | None = "SWAGGER_PRIVATE_HOSTS", instead: str = " Download the Swagger file and upload it here instead.") -> None:
     u = urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise ValueError("The link must start with http:// or https://.")
@@ -272,8 +272,8 @@ async def _allowed(url: str, private: set[str], setting: str = "SWAGGER_PRIVATE_
     for f in found:
         ip = ipaddress.ip_address(f[4][0].split("%")[0])
         if not (getattr(ip, "ipv4_mapped", None) or ip).is_global:
-            raise ValueError(f"{u.hostname} is inside a private network, and the app opens such addresses only when {setting} in "
-                             f"backend/.env names them.{instead}")
+            only = f", and the app opens such addresses only when {setting} in backend/.env names them." if setting else "."
+            raise ValueError(f"{u.hostname} is inside a private network{only}{instead}")
 
 
 class _Reader:
@@ -286,7 +286,7 @@ class _Reader:
             if self.left <= 0:
                 raise ValueError("No Swagger file was found at this link.")
             self.left -= 1
-            await _allowed(url, self.private)
+            await check_address(url, self.private)
             async with self.client.stream("GET", url) as r:
                 if r.is_redirect and r.headers.get("location"):
                     url = urljoin(url, r.headers["location"])

@@ -12,6 +12,7 @@ from app.models import PipelineRun, Workspace, WorkspaceMember
 from app.pipeline.stages import ROLES
 from app.pipeline import engine
 from app.roles import require
+from app.tenancy import room_for
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 
@@ -24,7 +25,7 @@ def _out(db: Session, ws: Workspace) -> WorkspaceOut:
 
 
 def _check(body: WorkspaceCreate, db: Session, c: Container, ws_id: str | None = None) -> None:
-    if db.scalar(select(Workspace.id).where(Workspace.name == body.name, Workspace.id != (ws_id or ""))):
+    if db.scalar(select(Workspace.id).where(Workspace.tenant_id == c.tenant_id, Workspace.name == body.name, Workspace.id != (ws_id or ""))):
         raise HTTPException(409, f"A project named '{body.name}' already exists. Choose another name.")
     for route, alias in body.llm_policy.route_overrides.items():
         if route not in c.router.config.routes and not known_route(route):
@@ -36,11 +37,13 @@ def _check(body: WorkspaceCreate, db: Session, c: Container, ws_id: str | None =
 @router.post("", response_model=WorkspaceOut, status_code=201)
 def create_workspace(body: WorkspaceCreate, request: Request, db: Session = Depends(get_db), c: Container = Depends(get_container),
                      actor: str = Depends(get_actor)):
-    if visible(request) is not None:
-        raise HTTPException(403, "Only an administrator of this installation can create projects.")
+    if not request.state.tenant_admin:
+        raise HTTPException(403, "Only an administrator of your organisation can create projects.")
+    if why := room_for(db, request.state.tenant_id, "projects"):
+        raise HTTPException(409, why)
     _check(body, db, c)
     ws = Workspace(**body.model_dump(exclude={"llm_policy"}), llm_policy=body.llm_policy.model_dump(),
-                   created_by=actor)
+                   created_by=actor, tenant_id=request.state.tenant_id)
     db.add(ws)
     db.flush()
     db.add(WorkspaceMember(workspace_id=ws.id, user=actor, display_name=actor,
@@ -56,7 +59,7 @@ def create_workspace(body: WorkspaceCreate, request: Request, db: Session = Depe
 @router.get("", response_model=list[WorkspaceOut])
 def list_workspaces(request: Request, db: Session = Depends(get_db)):
     mine = visible(request)
-    return [_out(db, w) for w in db.scalars(select(Workspace).order_by(Workspace.created_at.desc())).all() if mine is None or w.id in mine]
+    return [_out(db, w) for w in db.scalars(select(Workspace).order_by(Workspace.created_at.desc())).all() if w.id in mine]
 
 
 @router.get("/{workspace_id}", response_model=WorkspaceOut)
@@ -73,7 +76,7 @@ def set_releases(workspace_id: str, body: ReleasesIn, db: Session = Depends(get_
     ws = db.get(Workspace, workspace_id)
     if ws is None:
         raise HTTPException(404, "Project not found.")
-    require(db, workspace_id, actor, {"admin", "documentation_lead"}, "change the releases in scope")
+    require(db, workspace_id, actor, "settings", "change the releases in scope")
     before, ws.releases = ws.releases, body.releases
     engine.audit(db, "workspace.releases", workspace_id=ws.id, actor=actor, before=before, after=ws.releases)
     db.commit()
@@ -87,7 +90,7 @@ def update_workspace(workspace_id: str, body: WorkspaceCreate, db: Session = Dep
     ws = db.get(Workspace, workspace_id)
     if ws is None:
         raise HTTPException(404, "Project not found.")
-    require(db, workspace_id, actor, {"admin", "documentation_lead"}, "change the project")
+    require(db, workspace_id, actor, "settings", "change the project")
     _check(body, db, c, workspace_id)
     new = body.model_dump()
     changed = [k for k, v in new.items() if getattr(ws, k) != v]

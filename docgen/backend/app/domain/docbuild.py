@@ -388,9 +388,14 @@ def g_models(a) -> list[dict]:
 def gap_text(g: dict | None) -> str:
     if g is None:
         return "Not checked"
-    if g.get("method") == "words" and not g.get("override"):
-        return "No matching code (words compared)"
-    return GAP_TEXT[effective_class(g)]
+    text = "No matching code (words compared)" if g.get("method") == "words" and not g.get("override") else GAP_TEXT[effective_class(g)]
+    return f"{text}. {dismissed_text(g)}" if g.get("dismissed") else text
+
+
+def dismissed_text(g: dict) -> str:
+    """Why a person does not count this result as a gap."""
+    d = g["dismissed"]
+    return f"Dismissed as {'a false positive' if d['why'] == 'false_positive' else 'not needed'}: {d['reason'].rstrip('.')}."
 
 
 def code_place(title: str) -> str | None:
@@ -435,6 +440,10 @@ def j_sections(items: list[dict], questions: list[str]) -> dict[str, list[dict]]
     if any(g.get("override") for g in items):
         summary.append(para(f"{sum(1 for g in items if g.get('override'))} result(s) were changed by a reviewer; "
                             "the model's original result is kept in the history."))
+    if n := sum(1 for g in items if g.get("dismissed")):
+        summary.append(para(f"{n} result(s) were dismissed by a reviewer. They are still listed, with the reason."))
+    if n := sum(1 for g in items if g.get("tickets")):
+        summary.append(para(f"{n} requirement(s) have a ticket."))
     rows, rc = [], []
     for g in items:
         ov = g.get("override")
@@ -443,6 +452,10 @@ def j_sections(items: list[dict], questions: list[str]) -> dict[str, list[dict]]
             note += " (The model's code evidence could not be verified, so the result was lowered to 'cannot verify'.)"
         if ov:
             note += f" Reviewer: changed from '{GAP_TEXT[g['classification']]}' by {ov['by']}: {ov['note']}"
+        if d := g.get("dismissed"):
+            note += f" {dismissed_text(g)[:-1]} ({d['by']}, {d['at'][:10]})."
+        for t in g.get("tickets") or []:
+            note += f" Ticket {t['key']}" + (f" ({t['status']})." if t["status"] else ".")
         rows.append([g["requirement"].removeprefix("REQ:"), GAP_TEXT[effective_class(g)], note])
         rc.append(g.get("citations", []))
     return {"summary": summary,
